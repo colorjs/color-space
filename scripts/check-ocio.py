@@ -41,7 +41,9 @@ for (const [ref, self] of [['aces2065-1', 'aces2065-1'], ['xyz-d65', 'xyz']]) {
 		let M = null
 		if (ref === 'aces2065-1') {
 			const w = WHITE[id] ?? gamut[(DATA[id].gamut)].white
-			M = w === 'ACES' ? null : mul3(inv3(matrix(gamut.ap0)), mul3(cat(['vgamut', 'rwg'].includes(DATA[id].gamut) ? M_BRADFORD : CAT02, w, 'ACES'), cat(M_BRADFORD, 'D65', w)))
+			// a scene-referred space as a camera's ACES transform: CAT02, V-Gamut and REDWideGamutRGB by Bradford; any other space by Bradford
+			const cone = DATA[id].referred === 'scene' && !['vgamut', 'rwg'].includes(DATA[id].gamut) ? CAT02 : M_BRADFORD
+			M = w === 'ACES' ? null : mul3(inv3(matrix(gamut.ap0)), mul3(cat(cone, w, 'ACES'), cat(M_BRADFORD, 'D65', w)))
 		}
 		const expected = codes.map((c) => ref === 'xyz-d65' ? xyzOf(id, c) : M ? mat3(M, ...xyzOf(id, c)) : space[id]['aces2065-1'](...c))
 		return { id, name: colorspace(id, { reference: ref }).match(/name: (.*)/)[1], codes, expected }

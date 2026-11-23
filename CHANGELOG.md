@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `color-space/ocio`: a space that is not a camera's (CIE XYZ, Rec.709, P3-D65, Rec.2020, Adobe RGB, ProPhoto and the other working and display RGB, 27 in all) adapts to the ACES white by Bradford, as the Academy's Studio config does. It used CAT02, which put Linear Rec.709, P3-D65 and Rec.2020 0.35 to 0.40% from the Studio colorspaces of the same names (codes from 0 up). Camera gamuts and logs keep CAT02, V-Gamut and REDWideGamutRGB Bradford. `npm test` now runs the 25 colorspaces both configs carry against the Studio config OpenColorIO 2.6.0 builds in: 20 the same to 1e-10, five within 7e-5 for a cause it pins ([docs/formula-verification.md](docs/formula-verification.md#opencolorio-config-against-the-academys-studio-config)).
+
 ## [3.6.0] - 2026-11-10
 
 ### Added

@@ -34,9 +34,12 @@
  * RGB by 3e-5.
  *
  * Scene reference: ACES2065-1 by default, the reference of the Academy's OCIO configs and
- * of OCIO's camera builtins. Whites adapt to the ACES white by CAT02, the Academy's IDT
- * convention, except V-Gamut and REDWideGamutRGB: the Academy's own CSCs for V-Log and
- * Log3G10, and OCIO's builtins, adapt those by Bradford, and so do these snippets.
+ * of OCIO's camera builtins. A camera space (a camera's gamut or log, scene-referred) adapts
+ * to the ACES white by CAT02, the Academy's IDT convention, except V-Gamut and
+ * REDWideGamutRGB: the Academy's own CSCs for V-Log and Log3G10, and OCIO's builtins, adapt
+ * those by Bradford, and so do these snippets. Every other space adapts by Bradford, as the
+ * Academy's OCIO configs carry Rec.709, P3-D65, Rec.2020, Adobe RGB and CIE XYZ D65: those
+ * colorspaces are the Studio config's own to 1e-10 of the value (test/ocio.js).
  * 'xyz-d65' is linear CIE XYZ, D65, Y = 1: the library's hub, with its Bradford adaptation.
  * Each description names its adaptation.
  *
@@ -123,16 +126,6 @@ const S = {
 	'rec2100-linear': ['Linear Rec.2100', 'rec2020'],
 	'a98rgb-linear': ['Linear Adobe RGB (1998)', 'adobe-rgb'],
 	'prophoto-linear': ['Linear ProPhoto RGB', 'prophoto'],
-	acescg: ['ACEScg', 'ap1'],
-	'aces2065-1': ['ACES2065-1', 'ap0'],
-	awg3: ['Linear ARRI Wide Gamut 3', 'awg3'],
-	awg4: ['Linear ARRI Wide Gamut 4', 'awg4'],
-	sgamut3: ['Linear S-Gamut3', 'sgamut3'],
-	vgamut: ['Linear V-Gamut', 'vgamut'],
-	rwg: ['Linear REDWideGamutRGB', 'rwg'],
-	bmdwg: ['Linear BMD WideGamut Gen5', 'bmdwg'],
-	dwg: ['Linear DaVinci WideGamut', 'dwg'],
-	egamut: ['Linear E-Gamut', 'egamut'],
 
 	// pure gamma (the space files' exponents: Adobe RGB (1998) 563/256, SMPTE RP 431-2 2.6, …)
 	a98rgb: ['Adobe RGB (1998)', 'adobe-rgb', gamma(563 / 256)],
@@ -157,8 +150,24 @@ const S = {
 	rec2020: ['Camera Rec.2020', 'rec2020', moncurve({ gamma: 1 / 0.45, offset: 0.09929682680944, style: 'mirror' })],
 	// CIE 1976 L*/100 with ε = 216/24389, κ = 24389/27 (ISO 22028-4): the tangent of ((v + 0.16)/1.16)³
 	ecirgb: ['ECI RGB v2', 'ecirgb', moncurve({ gamma: 3, offset: 0.16 })],
+}
 
-	// camera logs
+// The camera side, data.json's scene-referred spaces: ACES, the cameras' gamuts and their logs.
+// REF adapts these as a camera's ACES input transform is adapted, every other space by Bradford
+const CAMERA = {
+	// linear: the matrix alone
+	acescg: ['ACEScg', 'ap1'],
+	'aces2065-1': ['ACES2065-1', 'ap0'],
+	awg3: ['Linear ARRI Wide Gamut 3', 'awg3'],
+	awg4: ['Linear ARRI Wide Gamut 4', 'awg4'],
+	sgamut3: ['Linear S-Gamut3', 'sgamut3'],
+	vgamut: ['Linear V-Gamut', 'vgamut'],
+	rwg: ['Linear REDWideGamutRGB', 'rwg'],
+	bmdwg: ['Linear BMD WideGamut Gen5', 'bmdwg'],
+	dwg: ['Linear DaVinci WideGamut', 'dwg'],
+	egamut: ['Linear E-Gamut', 'egamut'],
+
+	// logs
 	slog3: ['S-Log3 S-Gamut3', 'sgamut3', SLOG3],
 	sgamut3cine: ['S-Log3 S-Gamut3.Cine', 'sgamut3cine', SLOG3],
 	'sgamut3-venice': ['S-Log3 Venice S-Gamut3', 'sgamut3-venice', SLOG3],
@@ -194,13 +203,17 @@ const S = {
 	// OPPO, O-Log2 ACES Workflow V2, O-Log2_to_ACES_AP0_V2.ctl: y = 0.0855*log2(x + 0.0096) + 0.693
 	olog2: ['O-Log2 Rec.2020', 'rec2020', logaffine({ base: 2, log_side_slope: 0.0855, log_side_offset: 0.693, lin_side_slope: 1, lin_side_offset: 0.0096 })],
 }
+Object.assign(S, CAMERA)
 
-// the scene references: linear RGB→reference matrix inverse, white, and the cone matrix per source gamut
+// the scene references: linear RGB→reference matrix inverse, white, and the cone matrix per space
 const REF = {
 	'aces2065-1': {
 		name: 'ACES2065-1', white: 'ACES', inv: inv3(matrix(G.ap0)),
-		// ACEScsc.Academy.VLog_VGamut_to_ACES / Log3G10_RWG_to_ACES (aces-dev 1.3), OCIO PanasonicCameras.cpp, RedCameras.cpp
-		cat: (g) => g === 'vgamut' || g === 'rwg' ? ['Bradford', M_BRADFORD] : ['CAT02', M_CAT02],
+		// A camera space by CAT02, but V-Gamut and REDWideGamutRGB by Bradford: ACEScsc.Academy.VLog_VGamut_to_ACES /
+		// Log3G10_RWG_to_ACES (aces-dev 1.3), OCIO PanasonicCameras.cpp, RedCameras.cpp. Any other space by Bradford,
+		// the default of ACESlib's calculate_rgb_to_rgb_matrix and what OpenColorIO's ACES configs carry Rec.709,
+		// P3-D65, Rec.2020, Adobe RGB and CIE XYZ D65 with (studio-config-v5.0.0_aces-v2.1_ocio-v2.6; test/ocio.js)
+		cat: (id, g) => Object.hasOwn(CAMERA, id) && g !== 'vgamut' && g !== 'rwg' ? ['CAT02', M_CAT02] : ['Bradford', M_BRADFORD],
 	},
 	'xyz-d65': { name: 'CIE XYZ D65', white: 'D65', inv: I, cat: () => ['Bradford', M_BRADFORD] },
 }
@@ -225,7 +238,7 @@ export function colorspace(s, { reference = 'aces2065-1' } = {}) {
 	if (!e) return null
 	const [name, g, curve] = e
 	const gm = typeof g === 'string' ? G[g] : g
-	const [catName, cone] = ref.cat(g)
+	const [catName, cone] = ref.cat(id, g)
 	// round-off zeros (a primary's z = 0) written as 0
 	const m = mul3(ref.inv, mul3(adapt(cone, gm.white, ref.white), gm.primaries ? matrix(gm) : I)).map((v) => Math.abs(v) < 1e-15 ? 0 : v)
 	const ops = [curve, !m.every((v, i) => Math.abs(v - I[i]) < 1e-14) &&
@@ -276,8 +289,9 @@ export function config() {
 		`  color-space ${pkg.version}: ${ids.length} color spaces as OpenColorIO colorspaces, scene reference ACES2065-1.`,
 		'  Each is built from OpenColorIO 2.0\'s native transforms (matrix, exponent, log; no LUT, no',
 		'  BuiltinTransform) and checked in double precision against the color-space library to 1e-6 of',
-		'  the value, code to reference and back. Whites adapt to the ACES white by CAT02, the Academy\'s',
-		'  IDT convention; V-Gamut and REDWideGamutRGB by Bradford, as the Academy\'s own transforms do.',
+		'  the value, code to reference and back. Camera spaces adapt to the ACES white by CAT02, the',
+		'  Academy\'s IDT convention (V-Gamut and REDWideGamutRGB by Bradford, as the Academy\'s own',
+		'  transforms do); every other space by Bradford, as the Academy\'s OCIO configs do.',
 		'  Conversions, not looks: a display\'s Colorimetric view is the scene reference in that display\'s',
 		'  encoding, 1.0 at its white, nothing tone mapped. A space whose curve OpenColorIO cannot carry',
 		'  exactly is left out, never approximated: sRGB\'s piecewise curve, Rec.709\'s camera curve, PQ,',

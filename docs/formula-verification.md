@@ -261,6 +261,45 @@ Each generated `.cube` also states its own accuracy: the header carries the meas
 deviation of the interpolated lattice against the direct conversion at random
 off-lattice points ([details](../lut.js)).
 
+## OpenColorIO Config Against the Academy's Studio Config
+
+[`color-space/ocio`](../ocio.js) writes each space it can express exactly as an OpenColorIO
+colorspace, and all of them as one config. Every colorspace that config shares with the
+Academy's Studio config is run against that config's own entry
+([studio-config-v5.0.0_aces-v2.1_ocio-v2.6](https://github.com/AcademySoftwareFoundation/OpenColorIO/blob/v2.6.0/src/OpenColorIO/builtinconfigs/configs/studio-config-v5.0.0_aces-v2.1_ocio-v2.6.ocio),
+the file OpenColorIO 2.6.0 builds in, kept byte for byte in `test/fixtures/`): code to
+ACES2065-1 over the same codes, in double precision, on every `npm test`
+([test/ocio.js](../test/ocio.js)). Where PyOpenColorIO imports, OpenColorIO runs both configs
+itself, which adds ACEScg and ACEScct against their BuiltinTransforms.
+
+Deviation is the max channel error relative to the point's largest component (floored at
+0.18), over a 13³ lattice from 10% below the code range to 25% above, each curve's break, and
+a 1001-step neutral sweep:
+
+| Colorspaces | Max deviation | Cause |
+|---|---:|---|
+| Linear Rec.709 (sRGB), Linear P3-D65, Linear Rec.2020, Linear and gamma Adobe RGB, Gamma 2.2 and 2.4 Rec.709 | 4.9e-15 | none |
+| S-Log3 on S-Gamut3, S-Gamut3.Cine and both Venice gamuts, LogC4, DaVinci Intermediate, the linear ARRI, Sony, RED, Panasonic and DaVinci gamuts | 7.0e-15 | none |
+| CIE XYZ D65 | 8.6e-11 | the Studio matrix carries the AP0 white to x 0.312699999979, not 0.3127 |
+| Log3G10 REDWideGamutRGB | 3.8e-8 | RED's printed toe slope 15.1927; the Studio config leaves the toe to OpenColorIO, the tangent 15.192689 |
+| V-Log V-Gamut | 5.3e-7 | Panasonic's printed toe slope 5.6; the tangent is 5.600011 |
+| ARRI LogC3 (EI800) | 1.2e-5 | ARRI's six-decimal constants; the Studio config's have fifteen digits and round to them |
+| BMDFilm WideGamut Gen5 and its linear gamut | 4.9e-5, 6.6e-5 | the white: D65 as 0.3127, 0.3290 here; Blackmagic's CSC states 0.3127170, 0.3290312, and with it the recipe gives the Studio matrix to 1.8e-15 |
+
+Log3G10 and V-Log differ only below the break, on codes under 0 and under 0.181: above it
+they are the Studio config's to 1e-14.
+
+**Adaptation.** A camera space adapts to the ACES white as its maker's ACES transform does:
+CAT02, or Bradford for V-Gamut and REDWideGamutRGB. Every other space adapts by Bradford, the
+default of `calculate_rgb_to_rgb_matrix`
+([ACESlib.Utilities_Color.ctl](https://github.com/ampas/aces-dev/blob/v1.3/transforms/ctl/lib/ACESlib.Utilities_Color.ctl),
+aces-dev v1.3) and what the Studio config uses for its utility colorspaces. Until 2026-11-23
+those spaces used CAT02 too, which put Linear Rec.709, P3-D65 and Rec.2020 0.35 to 0.40% from
+the Studio colorspaces of the same names on codes from 0 up, 0.58% with a negative channel.
+
+**Below zero.** The library's gammas mirror a negative code; the Studio config's pass it
+through. The gamma-encoded colorspaces are compared from 0 up.
+
 ## Python equivalents
 
 The site's Python tab ([web/js/python.js](../web/js/python.js)) shows colour-science and

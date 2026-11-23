@@ -13,12 +13,14 @@
 //   xyz-d65    the library's own XYZ
 //   aces2065-1 the library's XYZ carried to AP0 by the Academy recipe (ACESlib.Utilities_Color
 //              calculate_rgb_to_rgb_matrix), coded apart from ocio.js
-// The composed matrices are pinned to the Academy's numbers, and the near misses (what a native
+// The composed matrices are pinned to the Academy's numbers, every colorspace the Academy's Studio
+// config also carries is run against that config's own entry, and the near misses (what a native
 // transform almost fits) are shown to miss, so every null is earned too. config() is pinned
 // structurally (each snippet once, roles, views and rules naming what exists, unique names), and,
 // where PyOpenColorIO imports, real OpenColorIO loads it, validates it and reproduces the library.
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { is, ok, throws } from 'tst'
@@ -88,19 +90,23 @@ const run = (ops, v, inverse = false) => (inverse ? [...ops].reverse() : ops)
 
 // --- the snippet, read back from its YAML --------------------------------------------------
 
+// a log's parameters where the YAML leaves them out, as the Studio config does (OCIOYaml.cpp, the transforms' load)
+const LOG = { base: 2, log_side_slope: 1, log_side_offset: 0, lin_side_slope: 1, lin_side_offset: 0 }
 const parse = (text) => {
 	const lines = text.trimEnd().split('\n')
 	const field = (k) => lines.find((l) => l.startsWith(`    ${k}: `))?.slice(k.length + 6)
-	const ops = lines.filter((l) => /^ {4}to_scene_reference: !<(?!GroupTransform)|^ {8}- !</.test(l)).map((l) => {
+	// the chain runs code→reference (to) or reference→code (from: the Studio config's utility spaces)
+	const side = lines.some((l) => l.startsWith('    from_scene_reference: ')) ? 'from' : 'to'
+	const ops = lines.filter((l) => /^ {4}(to|from)_scene_reference: !<(?!GroupTransform)|^ {8}- !</.test(l)).map((l) => {
 		const [, type, body] = l.match(/!<(\w+)> \{(.*)\}$/)
-		const o = { type }
+		const o = type.startsWith('Log') ? { type, ...LOG } : { type }
 		for (const kv of body.split(/, (?![^[]*\])/)) {
 			const [k, v] = kv.split(': ')
 			o[k] = v.startsWith('[') ? JSON.parse(v) : isNaN(+v) ? v : +v
 		}
 		return o
 	})
-	return { lines, ops, name: field('name'), family: field('family'), bitdepth: field('bitdepth'), encoding: field('encoding'), description: field('description') }
+	return { lines, ops, side, name: field('name'), family: field('family'), bitdepth: field('bitdepth'), encoding: field('encoding'), description: field('description') }
 }
 
 // --- the Academy recipe, column-vector, as test/aces-vendor.js transcribes it ------------
@@ -112,7 +118,8 @@ const npm = ({ primaries: { r, g, b }, white }) => {
 	const S = mat3(inv3(flat(Pt)), XYZw(W[white]))
 	return Pt.map((row) => row.map((v, j) => v * S[j]))
 }
-const W = { D65: [0.3127, 0.329], D50: [0.3457, 0.3585], D55: [0.3324, 0.3474], C: [0.3101, 0.3162], E: [1 / 3, 1 / 3], DCI: [0.314, 0.351], ACES: [0.32168, 0.33767] }
+// BMD: the white Blackmagic's ACES CSC states (BMD_CAM_WG_GEN5_PRI, CSC.Blackmagic.BMDFilm_WideGamut_Gen5_to_ACES.ctl)
+const W = { D65: [0.3127, 0.329], D50: [0.3457, 0.3585], D55: [0.3324, 0.3474], C: [0.3101, 0.3162], E: [1 / 3, 1 / 3], DCI: [0.314, 0.351], ACES: [0.32168, 0.33767], BMD: [0.3127170, 0.3290312] }
 const matmul = (A, B) => A.map((r, i) => r.map((_, j) => A[i][0] * B[0][j] + A[i][1] * B[1][j] + A[i][2] * B[2][j]))
 const unflat = (m) => [m.slice(0, 3), m.slice(3, 6), m.slice(6, 9)]
 // calculate_cat_matrix: von Kries in the cone space
@@ -140,10 +147,13 @@ const SONY_SGAMUT3CINE_MAT = [[0.6387886672, 0.2723514337, 0.0888598991], [-0.00
 
 // --- the library side -----------------------------------------------------------------------
 
-// the white each space's linear RGB is native to, and the cone matrix of its official ACES
-// transform (Bradford: the Academy's V-Log and Log3G10 CSCs; CAT02 elsewhere, its IDT convention)
+// the white each space's linear RGB is native to, and the cone matrix of its adaptation to the ACES
+// white, read from data.json, apart from ocio.js's own table: a scene-referred space as a camera's ACES
+// transform, CAT02 (the Academy's IDT convention), but Bradford on V-Gamut and REDWideGamutRGB (the
+// Academy's V-Log and Log3G10 CSCs); any other space Bradford, the default of calculate_rgb_to_rgb_matrix
+// (ACESlib.Utilities_Color.ctl, aces-dev v1.3) and the Studio config's, which the test below holds it to
 const whiteOf = (id) => ({ xyz: 'D65', 'xyz-d50': 'D50' })[id] ?? gamut[DATA[id].gamut].white
-const coneOf = (id) => ['vgamut', 'rwg'].includes(DATA[id]?.gamut) ? BRADFORD : CAT02
+const coneOf = (id) => DATA[id].referred === 'scene' && !['vgamut', 'rwg'].includes(DATA[id].gamut) ? CAT02 : BRADFORD
 
 // OCIO pixels are the library's channels, but XYZ: Y = 1 in OCIO, 100 here
 const UNIT = { xyz: 100, 'xyz-d50': 100 }
@@ -188,6 +198,9 @@ const grid = (id, ops) => {
 
 const IDS = Object.keys(space).filter((id) => colorspace(id) !== null)
 const KIND = (ops) => ops.find((o) => o.type !== 'MatrixTransform')?.type ?? 'MatrixTransform'
+// a parsed entry's 3×3 matrix, and the largest difference between two
+const m33 = (p) => unflat(((m) => [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]])(p.ops.find((o) => o.type === 'MatrixTransform').matrix))
+const diff = (A, B) => Math.max(...A.flat().map((v, i) => Math.abs(v - B.flat()[i])))
 
 // --- tests ------------------------------------------------------------------------------------
 
@@ -213,8 +226,7 @@ for (const reference of ['xyz-d65', 'aces2065-1']) test(`ocio: every snippet aga
 })
 
 test('ocio: ACES2065-1 matrices against the Academy', () => {
-	const mat = (id) => unflat(((m) => [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]])(parse(colorspace(id)).ops.find((o) => o.type === 'MatrixTransform').matrix))
-	const diff = (A, B) => Math.max(...A.flat().map((v, i) => Math.abs(v - B.flat()[i])))
+	const mat = (id) => m33(parse(colorspace(id)))
 	const pins = [
 		// Sony prints 10 decimals
 		['sgamut3cine', SONY_SGAMUT3CINE_MAT, 'IDT.Sony.SLog3_SGamut3Cine.ctl', 1e-10],
@@ -231,6 +243,54 @@ test('ocio: ACES2065-1 matrices against the Academy', () => {
 	ok(diff(mat('acescg'), matmul(AP0inv, npm(gamut.ap1))) < 1e-15, 'ACEScg: AP1 → AP0 from the primaries, no adaptation')
 })
 
+// The Academy's Studio config, the file OpenColorIO 2.6.0 builds in (BSD-3-Clause, test/fixtures/LICENSE):
+// https://github.com/AcademySoftwareFoundation/OpenColorIO/blob/v2.6.0/src/OpenColorIO/builtinconfigs/configs/studio-config-v5.0.0_aces-v2.1_ocio-v2.6.ocio
+// Every colorspace both configs carry, each read from its own YAML and run by the evaluator above, code to
+// ACES2065-1 over the same codes: the same transform, to 1e-10 of the value, but for five whose cause is pinned.
+const STUDIO = 'studio-config-v5.0.0_aces-v2.1_ocio-v2.6', STUDIO_SHA256 = '1748717664d82dd7a53f01e23d0692d2444049ac7d7f5c08d19618cec48506bf'
+const STUDIO_TEXT = readFileSync(new URL(`./fixtures/${STUDIO}.ocio`, import.meta.url), 'utf8')
+const THEIRS = Object.fromEntries(STUDIO_TEXT.split('\ncolorspaces:\n')[1].split('\nnamed_transforms:\n')[0].split('  - !<ColorSpace>\n').slice(1)
+	.map((t) => parse(`  - !<ColorSpace>\n${t}`)).map((p) => [p.name, p]))
+// the same transform under another name there
+const STUDIO_NAME = {
+	'CIE-XYZ-D65': 'CIE XYZ-D65 - Scene-referred', 'Linear Adobe RGB (1998)': 'Linear AdobeRGB', 'Adobe RGB (1998)': 'Gamma 2.2 Encoded AdobeRGB',
+	'Gamma 2.2 Rec.709': 'Gamma 2.2 Encoded Rec.709', 'Rec.1886 Rec.709': 'Gamma 2.4 Encoded Rec.709',
+}
+const theirOf = (id) => { const { name } = parse(colorspace(id)); return THEIRS[STUDIO_NAME[name] ?? name] }
+// the colorspaces that differ, each with its bound: the library keeps the vendor's printed numbers. The rest are the same, to SAME
+const STUDIO_DIFF = { vlog: 1e-6, log3g10: 1e-7, logc3: 2e-5, bmdfilm: 1e-4, bmdwg: 1e-4 }, SAME = 1e-10
+// below 0 the library's gammas mirror and the Studio config's pass the code through: where the styles differ, codes from 0 up
+const expStyle = (ops) => ops.find((o) => o.type === 'ExponentTransform')?.style
+const comparable = (mine, t) => expStyle(mine.ops) === expStyle(t.ops) ? () => true : (c) => c.every((v) => v >= 0)
+
+test('ocio: against the Academy\'s Studio config', () => {
+	is(createHash('sha256').update(STUDIO_TEXT).digest('hex'), STUDIO_SHA256, `${STUDIO}.ocio: OpenColorIO v2.6.0's file, byte for byte`)
+	const res = [], builtin = []
+	for (const id of IDS) {
+		const mine = parse(colorspace(id)), t = theirOf(id)
+		if (!t || !mine.ops.length) continue
+		if (t.ops.some((o) => !OPS[o.type])) { builtin.push(mine.name); continue }
+		res.push({ id, name: mine.name, e: Math.max(...grid(id, mine.ops).filter(comparable(mine, t)).map((c) => rel(run(mine.ops, c), run(t.ops, c, t.side === 'from')))) })
+	}
+	is(res.length, 25, `${res.length} colorspaces in both, on native transforms`)
+	for (const { id, name, e } of res) ok(e < (STUDIO_DIFF[id] ?? SAME), `${id}: ${name}${STUDIO_NAME[name] ? ` = ${STUDIO_NAME[name]}` : ''} ${e.toExponential(2)} < ${STUDIO_DIFF[id] ?? SAME}`)
+	is(res.filter((r) => STUDIO_DIFF[r.id] && r.e < SAME).map((r) => r.id), [], 'the listed ones do differ')
+	is(builtin, ['ACEScg', 'ACEScct'], 'on a BuiltinTransform there, left to OpenColorIO itself (below, and scripts/check-ocio.py)')
+
+	// why they differ. A toe's slope is its maker's printed number here; the Studio config leaves it to OpenColorIO, the tangent at the break
+	const log = (id, p = parse(colorspace(id))) => p.ops.find((o) => o.type === 'LogCameraTransform')
+	const K = ['base', 'log_side_slope', 'log_side_offset', 'lin_side_slope', 'lin_side_offset', 'lin_side_break']
+	for (const [id, toe] of [['vlog', 5.6], ['log3g10', 15.1927]]) {
+		const m = log(id), t = log(id, theirOf(id))
+		ok(K.every((k) => m[k] === t[k]) && m.linear_slope === toe && t.linear_slope === undefined, `${id}: the same constants; the toe's slope ${toe} here, the tangent ${camera(t).k.toFixed(6)} there`)
+	}
+	const a = log('logc3'), ta = log('logc3', theirOf('logc3'))
+	ok(K.every((k) => a[k] === +ta[k].toFixed(6)), 'logc3: ARRI\'s printed constants here are the Studio config\'s, rounded to six decimals')
+	// Blackmagic's CSC states its white to seven digits and adapts by CAT02; the library's hub takes D65 as 0.3127, 0.3290 (spaces/bmdwg.js)
+	const d = diff(m33(theirOf('bmdwg')), rgb2aces({ primaries: gamut.bmdwg.primaries, white: 'BMD' }, CAT02))
+	ok(d < 1e-12, `bmdwg, bmdfilm: the Studio matrix is the Academy recipe from the white 0.3127170, 0.3290312, max |Δ| ${d.toExponential(2)}`)
+})
+
 test('ocio: the YAML entry', () => {
 	const t = colorspace(space.sgamut3cine), p = parse(t)
 	is(p.lines[0], '  - !<ColorSpace>', 'a list item to paste under colorspaces:')
@@ -244,6 +304,7 @@ test('ocio: the YAML entry', () => {
 	is(p.ops[0].direction, 'inverse', 'LogCamera runs log→lin')
 	ok(t.endsWith('\n') && !/[\u2014\u00b7]/.test(t), 'newline-terminated, plain punctuation')
 	ok(JSON.parse(parse(colorspace(space.vlog)).description).includes('by Bradford'), 'V-Log names its Bradford adaptation')
+	ok(JSON.parse(parse(colorspace(space.lrgb)).description).includes('D65 to the ACES white by Bradford'), 'a space that is no camera\'s names Bradford')
 	ok(!parse(colorspace(space.acescg)).description.includes(' by '), 'ACES-white spaces adapt nothing')
 	is(parse(colorspace('aces2065-1')).ops.length, 0, 'the reference itself has no transform')
 	is(parse(colorspace('xyz', { reference: 'xyz-d65' })).ops.length, 0, 'so does XYZ D65 under xyz-d65')
@@ -352,7 +413,9 @@ test('ocio: config() roles, rules and views name what it has', () => {
 // real OpenColorIO, where PyOpenColorIO imports (pip install opencolorio, its python3 first on PATH):
 // the config loads and validates, every display's views are their colorspaces (Raw the identity), and
 // each colorspace's processor, code to ACES2065-1 and back, matches the library as the evaluator above
-// does. OCIO's CPU path runs in float32, its fast pow/log approximations off (OPTIMIZATION_NONE)
+// does, and the Studio config OpenColorIO builds in, run by OpenColorIO too, gives what config() gives
+// (ACEScg and ACEScct on their BuiltinTransforms there). OCIO's CPU path runs in float32, its fast
+// pow/log approximations off (OPTIMIZATION_NONE)
 const PYOCIO = `
 import array, json, sys
 import PyOpenColorIO as O
@@ -362,6 +425,8 @@ c.validate()
 ref = c.getColorSpace('aces_interchange').getName()
 cpu = lambda p: p.getOptimizedCPUProcessor(O.OPTIMIZATION_NONE)
 out = {'ref': ref, 'cases': [[cpu(c.getProcessor(k['name'], ref)).applyRGB(k['codes']), cpu(c.getProcessor(ref, k['name'])).applyRGB(k['refs'])] for k in q['cases']], 'views': {}}
+s = O.Config.CreateFromBuiltinConfig(q['studio'])
+out['studio'] = [cpu(s.getProcessor(k['studio'], ref)).applyRGB(k['codes']) if k['studio'] else None for k in q['cases']]
 probe = list(array.array('f', q['cases'][0]['refs']))
 for d in c.getDisplays():
 	for v in c.getViews(d):
@@ -380,7 +445,7 @@ else test(`ocio: OpenColorIO ${PY.stdout.trim()} loads config() and reproduces t
 		// OCIO reads float32: both sides get the same float32 codes and colors
 		const f32 = (v) => v.map(Math.fround)
 		const cases = IDS.map((id) => { const { name, ops } = parse(colorspace(id)), codes = grid(id, ops).map(f32); return { id, name, codes, refs: codes.map((c) => f32(libACES(id, c))) } })
-		const res = spawnSync('python3', ['-c', PYOCIO], { input: JSON.stringify({ path, cases: cases.map(({ name, codes, refs }) => ({ name, codes: codes.flat(), refs: refs.flat() })) }), encoding: 'utf8', maxBuffer: 1 << 28 })
+		const res = spawnSync('python3', ['-c', PYOCIO], { input: JSON.stringify({ path, studio: STUDIO, cases: cases.map(({ id, name, codes, refs }) => ({ name, studio: theirOf(id)?.name ?? null, codes: codes.flat(), refs: refs.flat() })) }), encoding: 'utf8', maxBuffer: 1 << 28 })
 		is(res.status, 0, `loads and validates${res.status ? `: ${res.stderr.trim().split('\n').at(-1)}` : ''}`)
 		if (res.status) return
 		const out = JSON.parse(res.stdout), px = (a, i) => [a[3 * i], a[3 * i + 1], a[3 * i + 2]]
@@ -400,5 +465,14 @@ else test(`ocio: OpenColorIO ${PY.stdout.trim()} loads config() and reproduces t
 		for (const { id, fwd, back, bar } of err) ok(fwd < bar && back < bar, `${id}: code→ref ${fwd.toExponential(1)}, ref→code ${back.toExponential(1)} < ${bar}`)
 		const pow = err.filter((r) => r.bar === 1e-6), log = err.filter((r) => r.bar > 1e-6), max = (rs) => Math.max(...rs.flatMap((r) => [r.fwd, r.back])).toExponential(1)
 		ok(true, `${pow.length} matrix and power chains within 1e-6 (max ${max(pow)}); ${log.length} log chains within float32's 5e-6 (max ${max(log)})`)
+		// OpenColorIO's own Studio config against config(), both run by OpenColorIO: float32's bar, or the stated difference
+		cases.forEach(({ id, name, codes }, k) => {
+			const st = out.studio[k], t = theirOf(id), mine = parse(colorspace(id))
+			if (!st || !mine.ops.length) return
+			const keep = comparable(mine, t), bar = Math.max(STUDIO_DIFF[id] ?? 0, err[k].bar)
+			let e = 0
+			codes.forEach((c, i) => { if (keep(c)) e = Math.max(e, rel(px(out.cases[k][0], i), px(st, i))) })
+			ok(e < bar, `${STUDIO}: ${t.name} is ${name}, ${e.toExponential(1)} < ${bar}`)
+		})
 	} finally { rmSync(dir, { recursive: true, force: true }) }
 })
