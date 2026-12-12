@@ -122,12 +122,13 @@ const entAttrs = (s, cls, vals, st, n) => `data-s="${s}"${vals ? ` data-v="${st.
 // a name is a real link to the space's own document (relative, so /de/ pages stay in German) – crawlable, and
 // middle/⌘-click opens a tab; a plain click opens the dossier in place (index.html's space-link listener)
 // a list row's name keeps only what its row's own cells don't say: the maker and the years, the kinds are cells there
-const nameLink = (s, row) => `<a class="nm" href="${s}" draggable="false"${row ? '' : ` data-tip-head="${entHead(s)}"`} data-tip="${entTip(s)}"${row ? '' : ` data-tip-tags="${entTags(s)}"`} aria-label="${t('ui.card.open', 'Open {s} color-space dossier', { s })}">${nbh(disp(s))}</a>`
+const nameLink = (s, row, lead = '') => `<a class="nm" href="${s}" draggable="false"${row ? '' : ` data-tip-head="${entHead(s)}"`} data-tip="${entTip(s)}"${row ? '' : ` data-tip-tags="${entTags(s)}"`} aria-label="${t('ui.card.open', 'Open {s} color-space dossier', { s })}">${lead}${nbh(disp(s))}</a>`
 // a space's bookmark, leading the maker's line (a row's after its name): filled while bookmarked, shown while its card is
 // pointed at. Drawn unmarked – the page marks the bookmarked ones (paintBookmarks), so the template stays the prerender's
 const bookmark = s => `<button type="button" class="bm" data-bm="${s}" aria-pressed="false" title="${t('ui.bookmark.add', 'Bookmark')}" aria-label="${t('ui.bookmark.label', 'Bookmark {name}', { name: disp(s) })}">${BM}</button>`
 const field = (s, c2, i, vals) => `<span class="cvp" title="${cname(c2)}"><i class="cl" aria-hidden="true">${c2.sym.slice(0, 2)}</i><input class="cv tnum" data-i="${i}" inputmode="decimal" spellcheck="false" autocomplete="off" aria-label="${s} ${cname(c2)}"${vals ? ` value="${fmtc(vals[i], c2)}"` : ''}></span>`
-const strip = (s, c2, i, vals, st, n) => `<div class="ch" data-i="${i}"${vals ? ` style="background:linear-gradient(90deg, ${ramp(s, vals, i, c2.min, c2.max, n, limitFor(classify(s))).join(',')}), var(--checker)"` : ''}><input type="range" class="nrg" data-i="${i}" min="${c2.min}" max="${c2.max}" step="any"${vals ? ` value="${vals[i]}" style="--tkc:${st.hx};--tki:${st.ink}"` : ''} tabindex="-1" aria-label="${t('ui.card.slider', '{name} slider', { name: cname(c2) })}"></div>`
+const sweep = (s, c2, i, vals, n) => vals ? ` style="background:linear-gradient(90deg, ${ramp(s, vals, i, c2.min, c2.max, n, limitFor(classify(s))).join(',')}), var(--checker)"` : ''
+const strip = (s, c2, i, vals, st, n) => `<div class="ch" data-i="${i}"${sweep(s, c2, i, vals, n)}><input type="range" class="nrg" data-i="${i}" min="${c2.min}" max="${c2.max}" step="any"${vals ? ` value="${vals[i]}" style="--tkc:${st.hx};--tki:${st.ink}"` : ''} tabindex="-1" aria-label="${t('ui.card.slider', '{name} slider', { name: cname(c2) })}"></div>`
 const ent = (s, lead, st) => { const cls = classify(s), vals = valsAt(s, st), n = lead ? 48 : 12
 	const head = `<span class="by">${byline(s)}</span>`   // a tile as a lead card: the maker and the year – first, to float at the name's first line
 	const nums = `<span class="cvs">${cls.ch.map((c2, i) => field(s, c2, i, vals)).join('')}</span>`
@@ -207,9 +208,13 @@ const variant = s => { if (!VARIANT.has(s)) { const A = words(s); VARIANT.set(s,
 const maker = s => (meta[s].by || s).replace(/\s*\([^)]*\)/g, '').split(/\s*[,&;/]\s*|\s+et al\.?/)[0].trim()
 const heldOrder = (ss, from) => { const met = {}, at = ss.map((s, i) => ({ s, i, v: +variant(s), m: met[maker(s)] = (met[maker(s)] ?? -1) + 1 }))
 	return at.slice(from).sort((a, b) => a.v - b.v || a.m - b.m || a.i - b.i) }
-const held = F => ({ s, i }) => `<li class="fn${F.map((f, k) => f && i >= f.at ? ` h${k + 1}` : '').join('')}">${nameLink(s)}</li>`
-const more = (c, on) => { const F = folds(c), fs = F.filter(Boolean)
-	return fs.length ? `<div class="fold"><ul class="fns">${heldOrder(c.spaces, Math.min(...fs.map(f => f.at))).map(held(F)).join('')}</ul><button type="button" class="more" aria-expanded="${on}"><span class="mo">${t('ui.fold.more', '{n} more', { n: F.map((f, k) => f ? `<i class="n${k + 1}">${f.n}</i>` : '').join('') })}</span><span class="le">${t('ui.fold.less', 'Less')}</span>${FOLD}</button></div>` : '' }
+// a held-back name leads with its channels in small – the list's mini sweep, narrower: each channel's sweep at the color,
+// no picker on it – a picture inside the name's link, painted by the catalog's painters as a row (data-s, its .ch strips)
+const glyph = (s, st) => { const cls = classify(s), vals = valsAt(s, st)
+	return `<span class="chs mini fg" data-s="${s}" aria-hidden="true">${cls.ch.map((c2, i) => `<i class="ch" data-i="${i}"${sweep(s, c2, i, vals, 12)}></i>`).join('')}</span>` }
+const held = (F, st) => ({ s, i }) => `<li class="fn${F.map((f, k) => f && i >= f.at ? ` h${k + 1}` : '').join('')}">${nameLink(s, false, glyph(s, st))}</li>`
+const more = (c, on, st) => { const F = folds(c), fs = F.filter(Boolean)
+	return fs.length ? `<div class="fold"><ul class="fns">${heldOrder(c.spaces, Math.min(...fs.map(f => f.at))).map(held(F, st)).join('')}</ul><button type="button" class="more" aria-expanded="${on}"><span class="mo">${t('ui.fold.more', '{n} more', { n: F.map((f, k) => f ? `<i class="n${k + 1}">${f.n}</i>` : '').join('') })}</span><span class="le">${t('ui.fold.less', 'Less')}</span>${FOLD}</button></div>` : '' }
 // the catalog as the build prerenders it – the wide grid by family, the leads a narrow grid shows as tiles with it (adapt) –
 // bare, or baked with a color's values. One definition for the build's stamp (generate-landing.js) and the page's check of
 // it (ensureCat): told apart, they drifted – the page hashed the template without the lead copies, never the build's, and
@@ -222,7 +227,7 @@ export const catHTML = (m, secs = sections, { view = 'grid', cut = 'family', sor
 		: `<div class="lead">
 	${c.spaces.slice(0, leads).map(s => ent(s, true, st)).join('')}
 </div>${c.spaces.length > leads ? `<div class="tiles${adapt && leads > 1 ? ' dup' : ''}">
-	${adapt ? dupTiles(c.spaces.slice(1, leads), st) : ''}${c.spaces.slice(leads).map(s => ent(s, false, st)).join('')}${more(c, open.has(c.key || c.name))}
+	${adapt ? dupTiles(c.spaces.slice(1, leads), st) : ''}${c.spaces.slice(leads).map(s => ent(s, false, st)).join('')}${more(c, open.has(c.key || c.name), st)}
 </div>` : ''}`
 	const ti = (c, i) => `<div class="trg"><i class="tsp"></i><div class="ti" data-i="${i}"><button class="tn"${c.tip ? ` data-tip="${secTip(c)}"` : ''}>${SHELFI[c.key] ? `<span class="fic">${SHELFI[c.key]}</span>` : ''}<span class="tt">${secName(c)}</span><span class="tc tnum">${c.spaces.length}</span></button>${c.tip ? `<p class="tip">${secTip(c)}</p>` : ''}</div></div>`
 	const tabs = ['family', 'purpose', 'author', 'era'].map(g => `<button class="gtag${g === cut ? ' on' : ''}" data-g="${g}" aria-pressed="${g === cut}">${G[g]}</button>`).join('')

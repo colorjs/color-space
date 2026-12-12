@@ -730,7 +730,8 @@ body.himg #imgfloat{ display:block }
 .fns::-webkit-scrollbar{ display:none }
 @supports (animation-timeline:scroll()){ .fns{ animation:cvfl linear both,cvfr linear both; animation-timeline:scroll(self inline),scroll(self inline); animation-range:0 var(--s1),calc(100% - var(--s1)) 100% } }
 @supports not (animation-timeline:scroll()){ .fns{ --fr:var(--s8) } }
-.fn,.fn .nm{ flex:none; white-space:nowrap }   /* a name never wraps – the line crops it, fading (a text-wrap set above would reopen the wrap: both named) */
+.fn,.fn .nm{ flex:none; white-space:nowrap }
+.fn .nm{ display:inline-flex; align-items:baseline; gap:var(--s2) } .chs.mini.fg{ width:var(--s8); flex:none; align-self:center } .fg .ch{ display:block }   /* a held-back name's channels, leading it: the list's mini sweep, narrower – a picture in the link, centered on the name, the line's baseline still the name's */   /* a name never wraps – the line crops it, fading (a text-wrap set above would reopen the wrap: both named) */
 .more{ display:inline-flex; flex:none; align-items:center; gap:var(--s1); font:inherit; font-size:var(--t2); font-weight:650; line-height:1.25; color:var(--soft); background:none; border:0; padding:var(--s1) 0; cursor:pointer; --ic:16px; transition:color var(--dur-micro) var(--ease-out) }
 .more:is(:hover,:focus-visible){ color:var(--ink) }
 .more i{ display:none; font-style:normal } .more .ic{ transition:rotate var(--dur-short) var(--ease-out) } .more[aria-expanded="true"] .ic{ rotate:180deg }
@@ -2875,20 +2876,22 @@ onLoad(layoutToc)
 
 // Visibility bounds conversion/value work to near-screen rows. Scroll-in gradient refreshes
 // are stamp-skipped no-ops unless a row went stale while offscreen.
-const vis=new Set(), screenVis=new Set(), catEnts=new Map()
+// keyed by space – a row's; a held-back name's glyph (.fg, a row in pictures: its strips, no numbers) by '~' and its space,
+// shown only while its tile is held back, so the two never pass for each other
+const vis=new Set(), screenVis=new Set(), catEnts=new Map(), entKey=e=>e._k??=(e.classList.contains('fg')?'~':'')+e.dataset.s
 const entsIn=set=>[...set].map(s=>catEnts.get(s)).filter(Boolean)
 const visibleEnts=()=>entsIn(vis), screenEnts=()=>entsIn(screenVis)
 // a row coming within reach (a screen's height of it) takes its numbers now and asks the pool for its strips – painted off
 // the main thread before the scroll brings it in, whatever the color is doing meanwhile (300 px once: a fling outran it,
 // and the strips arrived on screen a frame or two late, still at the color before)
 const io=new IntersectionObserver(es=>{ const entered=[]
-	es.forEach(e=>{ const s=e.target.dataset.s; if(e.isIntersecting){ vis.add(s); entered.push(e.target) } else vis.delete(s) })
+	es.forEach(e=>{ const s=entKey(e.target); if(e.isIntersecting){ vis.add(s); entered.push(e.target) } else vis.delete(s) })
 	if(entered.length){ paintCatalogVals(entered); paintCatalogGrad(entered,false,false) }
 },{rootMargin:'100% 0px'})
 // …and on screen, a row whose strips the color passed while it waited in reach asks again (a current one is skipped by its
 // stamp) – swapped in as they come, never faded from the stale color
 const screenIO=new IntersectionObserver(es=>{ const entered=[]
-	es.forEach(e=>{ const s=e.target.dataset.s; if(e.isIntersecting){ screenVis.add(s); entered.push(e.target) } else screenVis.delete(s) })
+	es.forEach(e=>{ const s=entKey(e.target); if(e.isIntersecting){ screenVis.add(s); entered.push(e.target) } else screenVis.delete(s) })
 	behindRows=null   // the rows round a card measured again – a name view's catalog builds behind its card
 	if(entered.length){ paintCatalogVals(entered,{thumbs:false}); paintCatalogPickers(entered); paintCatalogGrad(entered,false,false) }
 })
@@ -3023,7 +3026,7 @@ for(const s of [...PVFLIP]){ const e=cat.querySelector(`.ent[data-s="${CSS.escap
 // Picker color is inherited once from #cat. Strip the prerender's per-input seed so a
 // row that has never intersected can still acquire the current color through CSS alone.
 cat.querySelectorAll('.nrg').forEach(nr=>{ nr.style.removeProperty('--tkc'); nr.style.removeProperty('--tki'); nr.style.removeProperty('--tkv') })
-cat.querySelectorAll('.ent[data-s]').forEach(e=>{ catEnts.set(e.dataset.s,e); io.observe(e); screenIO.observe(e) })   // visibility sets — real spaces only; barred cards carry no data
+cat.querySelectorAll('.ent[data-s],.fg').forEach(e=>{ catEnts.set(entKey(e),e); io.observe(e); screenIO.observe(e) })   // visibility sets — real spaces only; barred cards carry no data
 const wireEnt=ent=>{ const s=ent.dataset.s   // real spaces; barred cards wire their own info dialog
 	let warmT=0
 	// deliberate hover warms: a pointer that MOVES over the card – a card scrolled under a resting cursor enters it too, and
@@ -6338,7 +6341,7 @@ const SWEEP=sweeps(sweepPaint)
 function paintCatalogGrad(ents,now=false,morph=!(PDOWN||autoColor)){ const hx=hex(RGB()), leadSpace=catalogLeadSpace(), pal=PALMODES.has(Q), t=TRIPLE[Q]&&Q
 	;(ents||visibleEnts()).forEach(ent=>{ const s=ent.dataset.s
 		const cls=classify(s), vals=valsFor(s), n=s==='rgb'?1:RAMP_GUIDES, lead=s===leadSpace, lens=gmFor(cls); if(!vals)return
-		const fade=screenVis.has(s)&&morph
+		const fade=screenVis.has(entKey(ent))&&morph
 		const gkey=(lead?master.s+'|'+master.vals.join():hx)+`:0:${n}:${lens}:${qKey(Q)}${pal?':'+QM:''}`
 		;(ent._chs??=ent.querySelectorAll('.ch')).forEach((ch,i)=>{ if(ent===dragEnt&&i===dragEntI) return
 			if(ch._g===gkey){ if(ch._want!==gkey) SWEEP.done(ch,gkey); return }   // the color came back to what the strip shows: a wish for the one between drops
@@ -6385,7 +6388,7 @@ function paintCatalogVals(ents,{values=true,thumbs=true}={}){ const rgb=RGB(), e
 			cvs.forEach((inp,i)=>{ const nv=vals?fmtc(vals[i],cls.ch[i]):''
 				if(inp.value!==nv&&(document.activeElement!==inp||ent===dragEnt)) inp.value=nv })
 			ent._vv=key }
-		if(!thumbs) return
+		if(!thumbs||!cvs.length) return   // a held-back name's glyph (no numbers) is the sweep alone: no histogram, no range on it
 		const stamp=key+'|'+hRev
 		if(ent.dataset.v===stamp&&!ent.contains(document.activeElement)) return
 		cvs.forEach((inp,i)=>{ const stk=inp.nextElementSibling, c=cls.ch[i]
