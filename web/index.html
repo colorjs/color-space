@@ -1749,10 +1749,10 @@ import { primariesOf, trcOf } from './js/profile.js'
 import { definitionOf, nativeOf, rowsOf, ocioMatrix, formula, constants } from './js/definition.js'
 import { mat3 } from '../math.js'
 import { footroom } from './js/footroom.js'
-import { locusMarks, locusNames, locusFill, locusPath, gamutPath, surfacePath, GXY, unGXY, limPath, heroLocus, heroNames, heroAt, HERO_LIMS } from './js/locus.js'
+import { locusMarks, locusNames, locusFill, locusPixels, locusPath, gamutPath, surfacePath, GXY, unGXY, limPath, heroLocus, heroNames, heroAt, HERO_LIMS } from './js/locus.js'
 import GROUPS, { BOOKMARKS, STARTER } from './js/groups.js'
 import REACH from './js/reach.js'
-import { plateBase, softGL, warmKernels, glLinking, glSerial, paintPlaneGL, paintBarGL, setMeshCloud, planeGLStatus, hasPlaneGL, hasGamutGL, drawMesh3GL, mesh3Linking, has3dGL, mesh3Canvas, setGLReady, warmGL, warmMesh3, visSurf, lightSurf, paintGamutGL, paintHeroGL, gamutPos, gamutStatus, offLocus, paintImageChanGL, imageChanStatus, METRICS, siteDist, rtFaithful, addPalette } from './js/gl.js'
+import { plateBase, softGL, warmKernels, glLinking, glSerial, paintPlaneGL, paintBarGL, setMeshCloud, planeGLStatus, hasPlaneGL, hasGamutGL, drawMesh3GL, mesh3Linking, has3dGL, mesh3Canvas, setGLReady, warmGL, warmMesh3, visSurf, lightSurf, paintGamutGL, paintHeroGL, gamutPos, gamutStatus, offLocus, reachAt, paintImageChanGL, imageChanStatus, METRICS, siteDist, rtFaithful, addPalette } from './js/gl.js'
 import { spaces as wasmSpaces } from '../wasm.js'
 import { cube as lutCube, channelwise as lutChannelwise } from '../lut.js'
 import { profile as iccProfile, kind as iccKind } from '../icc.js'
@@ -5296,13 +5296,13 @@ function buildDetail(){ const s=selected, cls=classify(s), m=meta[s]; detail._s=
 	const pl3dHTML=`<div class="pl3d" id="pl3d"><canvas class="grid3" width="320" height="320"></canvas><div class="p3w"></div><canvas class="mesh3" width="320" height="320"></canvas><canvas class="hud3" width="320" height="320"></canvas><canvas class="marker3" width="320" height="320"></canvas><div class="p3o"></div></div>`
 	const solidHTML=has3d?`<div class="vgrp" data-f="3d">${pl3dHTML}</div>`:''
 	const LOCUS1=s==='wavelength'   // one-way, forward-only: its reach IS the spectral locus — drawn in JS, no inverse needed
-	const FWD1=!!space[s]?.xyz     // no GL inverse ≠ no plate: a forward map is enough to SAMPLE the reach
+	const CPU1=!!space.xyz[s]||s==='xyz'     // no GPU ≠ no plate: the library's own inverse asks the reach
 	// the definition's corners on the plate: its red, green, blue and white, each a dot of its own color – pointed at, its
 	// chromaticity and its luminance Y, the share of white's light it carries (the matrix's middle row; white's is 1)
 	const prmHTML=G?[['r',G.primaries.r,0],['g',G.primaries.g,1],['b',G.primaries.b,2],['w',G.wxy,-1]].map(([k,xy,i])=>{ const Y=i<0?1:G.matrix[3+i], [u,v]=GXY(xy)
 		const head=i<0?t('ui.dossier.white-of','white point {w}',{w:G.white==='ACES'?'D60':G.white}):{r:t('ui.dossier.prim-r','red primary'),g:t('ui.dossier.prim-g','green primary'),b:t('ui.dossier.prim-b','blue primary')}[k]
 		return tellMark(head,primRows(xy[0],xy[1],Y),hex(rgbF('xyy',[xy[0],xy[1],Y*100])),`left:${(u/3.2).toFixed(2)}%;top:${(v/3.52).toFixed(2)}%`,i<0?3:i) }).join(''):''
-	const xyHTML=hasGamutGL(s)||LOCUS1||FWD1?`<div class="vgrp" data-f="xy"><div class="gam2d" id="gam2d"><div class="flr"><canvas width="320" height="352"></canvas><svg class="gxy" viewBox="0 0 320 352" aria-hidden="true">${locusMarks(GXY)}<text class="gnm" x="316" y="14" text-anchor="end">CIE 1931 xy</text></svg>${prmHTML}<span class="cx"></span></div>${has3d||!liftOf(s)?'':pl3dHTML}</div>${RCH?`<span class="grch tnum" title="${RCHTIP}">${t('ui.dossier.reaches','reaches {r}',{r:reachTxt})}</span>`:''}</div>`:''
+	const xyHTML=hasGamutGL(s)||LOCUS1||CPU1?`<div class="vgrp" data-f="xy"><div class="gam2d" id="gam2d"><div class="flr"><canvas width="320" height="352"></canvas><svg class="gxy" viewBox="0 0 320 352" aria-hidden="true">${locusMarks(GXY)}<text class="gnm" x="316" y="14" text-anchor="end">CIE 1931 xy</text></svg>${prmHTML}<span class="cx"></span></div>${has3d||!liftOf(s)?'':pl3dHTML}</div>${RCH?`<span class="grch tnum" title="${RCHTIP}">${t('ui.dossier.reaches','reaches {r}',{r:reachTxt})}</span>`:''}</div>`:''
 	// the definition's numbers – the primaries as printed (padded with figure spaces so the points align), the matrix, the
 	// curve's formula; each label's tip says what it is. The curve's formula rides its plot (the figure's transfer), the
 	// primaries and the matrix each its record column's last item
@@ -5710,7 +5710,7 @@ function wirePlane(pl){
 // ── the xy gamut panel and the channel-decomposed test image (both GPU) ──
 function paintGamut(){ const el=detail.querySelector('#gam2d'); if(!el||!seen(el,paintGamut)) return
 	if(selected==='wavelength'){ paintLocusPlate(el); return }   // forward-only – no GL program exists or is needed
-	if(!hasGamutGL(selected)||gamutStatus(selected)==='no'){ paintFwdPlate(el); return }   // …as is every space the GL path can't serve: reach sampled forward
+	if(!hasGamutGL(selected)||gamutStatus(selected)==='no'){ paintCpuPlate(el); return }   // …nor where there is no GPU: the same law on the CPU
 	if(gamutStatus(selected)!=='ready') return   // the ready callback repaints
 	const cv=el.querySelector('canvas')
 	// native backing: the fixed 320-unit canvas downscaled to the plate softened its
@@ -5745,39 +5745,44 @@ function paintLocusPlate(el){ const cv=el.querySelector('canvas')
 		c2.save(); c2.setLineDash([w/64,w/64]); c2.lineWidth=Math.max(1,w/220); c2.strokeStyle='oklch(0.5 0.01 70/.5)'
 		c2.beginPath(); c2.moveTo(a2.x,a2.y); c2.lineTo(b2.x,b2.y); c2.stroke(); c2.restore() }
 	gamGrid(cv); gamMarker() }
-// spaces with no GL inverse still have a forward map – their reach is SAMPLED: a lattice
-// over the channel box pushed through xyz, dotted on the plane in its own colours. Built
-// once per space in idle slices (heavy forwards like Munsell never block a frame).
-const FWD=new Map(), FWDQ=new Set()
-function paintFwdPlate(el){ const cv=el.querySelector('canvas'), s=selected
+// without a GPU the plate is the same picture, its law asked on the CPU (gl.js reachAt): a mask over the plate's 320 × 352
+// units, walked once a space in idle slices (Munsell's inverse is slow), coarse to fine – a point whose coarser neighbours
+// agree is as they are, so only the reach's edge is asked closely. A one-channel locus is a line no coarse step would meet: asked everywhere
+const MASK=new Map(), MASKQ=new Set(), MW=321, MH=353
+let plate0=null, hues0=null   // the last plate drawn, and the horseshoe's own colors at its size – every space's
+function paintCpuPlate(el){ const cv=el.querySelector('canvas'), s=selected
 	const bw=Math.round((widthOf(cv)||320)*(devicePixelRatio||1))
 	if(bw&&cv.width!==bw){ cv.width=bw; cv.height=Math.round(bw*352/320) }
-	const c2=cv.getContext('2d'), w=cv.width, h=cv.height
+	const c2=cv.getContext('2d'), w=cv.width, h=cv.height, m=MASK.get(s)
 	c2.clearRect(0,0,w,h)
-	const pts=FWD.get(s)
-	if(!pts) fwdBuild(s)   // repaints itself when the walk lands
-	else{ const px=x=>(x+0.107)/0.857*w, py=y=>(1-(y+0.055)/0.955)*h, r=Math.max(2,w/130)
-		c2.globalAlpha=.55
-		for(let i=0;i<pts.length;i+=5){ c2.fillStyle=`rgb(${pts[i+2]} ${pts[i+3]} ${pts[i+4]})`
-			c2.fillRect(px(pts[i])-r/2,py(pts[i+1])-r/2,r,r) }
-		c2.globalAlpha=1 }
+	if(!m) maskBuild(s)   // repaints itself when the walk lands
+	else{ if(plate0?.s!==s||plate0.img.width!==w) plate0={ s, img:cpuPlate(m,w,h,offLocus(s)) }
+		c2.putImageData(plate0.img,0,0) }
 	gamGrid(cv); gamMarker() }
-function fwdBuild(s){ if(FWDQ.has(s)||FWD.has(s)||!space[s]?.xyz) return
-	FWDQ.add(s)
-	const cls=classify(s), dim=cls.ch.length, own=nativeOf(s)?.own, off=offLocus(s)
-	const N=dim<=1?96:dim===2?48:dim===3?15:8, total=N**dim   // ≈2–4k samples whatever the dimension
-	const st={ i:0, out:[] }
+// the GPU plate's inks (gl.js gamutProg): vivid where reached, a ghost where only visible, a veil over an imaginary primary's corner
+function cpuPlate(m,w,h,off){
+	if(hues0?.width!==w) hues0=locusPixels(([x,y])=>unGXY([x*320,y*352]),w,h,.86)
+	const img=new ImageData(hues0.data.slice(),w,h), d=img.data, k=320/w
+	for(let j=0;j<h;j++) for(let i=0;i<w;i++){ const q=(j*w+i)*4, vis=d[q+3]>0
+		if(!vis&&!(off&&unGXY([0,(j+.5)*k])[1]>=.02)) continue
+		const u=(i+.5)*k, v=(j+.5)*k, x=u|0, y=v|0, fx=u-x, fy=v-y, o=y*MW+x
+		const a=clamp(((m[o]*(1-fx)+m[o+1]*fx)*(1-fy)+(m[o+MW]*(1-fx)+m[o+MW+1]*fx)*fy-.5)/k+.5,0,1)   // the edge a pixel wide
+		if(!vis){ if(a){ d[q]=d[q+1]=d[q+2]=153; d[q+3]=a*41 } continue }
+		const g=(1-a)*.22, A=a+g
+		for(let n=0;n<3;n++) d[q+n]=(d[q+n]*a+(d[q+n]*.55+76.5)*g)/A
+		d[q+3]=A*255 }
+	return img }
+function maskBuild(s){ if(MASKQ.has(s)||MASK.has(s)) return
+	MASKQ.add(s)
+	const m=new Uint8Array(MW*MH), at=reachAt(s), line=classify(s).ch.length<2
+	const walk=(function*(){ for(let k=8;k;k>>=1) for(let j=0;j<MH;j+=k) for(let i=0;i<MW;i+=k){ const di=i%(2*k), dj=j%(2*k)
+		if(k<8){ if(!di&&!dj) continue
+			const p=(j-dj)*MW+i-di, r=di?2*k:0, b=dj?2*k*MW:0
+			if(!line&&m[p]===m[p+r]&&m[p]===m[p+b]&&m[p]===m[p+b+r]){ m[j*MW+i]=m[p]; continue } }
+		const [x,y]=unGXY([i,j]); m[j*MW+i]=y>.002&&at(x,y)?1:0; yield } })()
 	const step=()=>{ const t0=performance.now()
-		for(; st.i<total; st.i++){
-			if(!(st.i&31)&&performance.now()-t0>8){ ric(step,{timeout:300}); return }
-			let ix=st.i; const v=cls.ch.map(c3=>{ const q=ix%N; ix=(ix/N)|0; return c3.min+(c3.max-c3.min)*(q+.5)/N })
-			let X; try{ X=space[s].xyz(...v) }catch{ continue }
-			if(!X.every(isFinite)) continue
-			if(own) X=own(X)
-			const s3=X[0]+X[1]+X[2]; if(!(s3>0)||!off&&!visibleXYZ(...X)) continue   // past the horseshoe only as the GPU plate goes there
-			let rgb; try{ rgb=rgbF(s,v) }catch{ rgb=[128,128,128] }
-			st.out.push(X[0]/s3,X[1]/s3,...rgb.map(u2=>Math.max(0,Math.min(255,Math.round(u2))))) }
-		FWD.set(s,st.out); FWDQ.delete(s)
+		for(;;){ if(walk.next().done) break; if(performance.now()-t0>8){ ric(step,{timeout:300}); return } }
+		MASK.set(s,m); MASKQ.delete(s)
 		if(open()&&selected===s) paintGamut() }
 	ric(step,{timeout:300}) }
 // the coordinate grid the Wikipedia chromaticity diagram wears – drawn BEHIND the

@@ -11,12 +11,12 @@ export const definitionOf = (s) => {
 }
 // a space whose white isn't D65, as a chromaticity diagram draws it: in its own XYZ – its primaries and its white where
 // the specification prints them – not in the hub's, where the conversion Bradford-adapts it. toHub: its own XYZ → the
-// hub's; own: the hub's XYZ [x, y, z] → its own. Null where the two agree: a D65 white, or no primaries printed
+// hub's (hub, the same as a function); own: the hub's XYZ [x, y, z] → its own. Null where the two agree: a D65 white, or no primaries printed
 const NATIVE = new Map()
 export const nativeOf = (s) => {
 	if (NATIVE.has(s)) return NATIVE.get(s)
 	const g = definitionOf(s), toHub = g && g.white !== 'D65' ? mul3(g.hub, g.inverse) : null, M = toHub && inv3(toHub)
-	const n = toHub && { toHub, own: (v) => mat3(M, v[0], v[1], v[2]) }
+	const n = toHub && { toHub, hub: (v) => mat3(toHub, v[0], v[1], v[2]), own: (v) => mat3(M, v[0], v[1], v[2]) }
 	NATIVE.set(s, n); return n
 }
 export const rowsOf = (s) => data.conformance.filter((r) => r.s === s)

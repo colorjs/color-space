@@ -83,14 +83,19 @@ export const heroAt = q => { const [x, y] = GXY(q); return [(x - 36) / 290 * 100
 export const heroNames = (surface, light) => HERO_LIMS.map(g => `<path data-g="${g}" d="${limPath(g, GXY)}"/>`).join('') + locusNames(GXY, surface, light) + planckLine(GXY)
 
 /** The horseshoe filled – each chromaticity in its own color, at sRGB's full saturation (clipped: the display shows what it
- *  can), nothing past the locus – as a PNG for an `<image>`, `w` × `h` pixels over the plate's `P` mapping inverted by `Q`. */
-export function locusFill(Q, w, h) {
-	const cv = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = cv.getContext('2d'), img = g.createImageData(w, h), d = img.data
+ *  can) times `lum`, nothing past the locus: `w` × `h` pixels over the plate's `P` mapping inverted by `Q`. */
+export function locusPixels(Q, w, h, lum = 1) {
+	const img = new ImageData(w, h), d = img.data
 	const enc = c => c <= .0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - .055
 	for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const [x, y] = Q([(i + .5) / w, (j + .5) / h])
 		if (y <= .005 || !visibleXYZ(x / y, 1, (1 - x - y) / y)) continue
 		const l = space.xyz.lrgb(x / y * 100, 100, (1 - x - y) / y * 100), c = l.map(v => Math.max(0, v)), m = Math.max(...c) || 1, k = (j * w + i) * 4
-		for (let n = 0; n < 3; n++) d[k + n] = enc(c[n] / m) * 255
+		for (let n = 0; n < 3; n++) d[k + n] = enc(c[n] / m * lum) * 255
 		d[k + 3] = 255 }
-	g.putImageData(img, 0, 0); return cv.toDataURL()
+	return img
+}
+/** …as a PNG for an `<image>`. */
+export function locusFill(Q, w, h) {
+	const cv = Object.assign(document.createElement('canvas'), { width: w, height: h })
+	cv.getContext('2d').putImageData(locusPixels(Q, w, h), 0, 0); return cv.toDataURL()
 }

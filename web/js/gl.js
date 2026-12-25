@@ -14,7 +14,7 @@
 import { glsl, graph, chunks, luts } from '../../dist/color-space-gl.js'
 import { physBound, dirOnly, rtFaithful, space, meta, pathToRgb, classify, locus, LOCUS_EPS, d65, visSolid, visibleXYZ } from './core.js'
 import { definitionOf, nativeOf } from './definition.js'
-import { footroom } from './footroom.js'
+import { footroom, inTri } from './footroom.js'
 export { rtFaithful }
 import NAMES from './names.js'
 import * as PALS from './palettes.js'
@@ -2152,6 +2152,22 @@ export const plateBase = (s) => {
 // codes name no color, and the plate shows that corner. Any other space's reach past the horseshoe is only where its
 // channels' conventional ranges end (OKLab's a, b ±0.4) – no limit of the space, no color: nothing to draw
 export const offLocus = (s) => Object.values(definitionOf(s)?.primaries || {}).some(([x, y]) => !visibleXYZ(x, y, 1 - x - y))
+const YQ = [2, 10, 25, 45, 70, 95]   // the luminances a chromaticity is tried at
+/** Whether a chromaticity is in a space's reach, (x, y) → boolean: gamutProg's law on the CPU, for a page without a GPU. */
+export const reachAt = (s) => {
+	if (s === 'rgb') return (x, y) => { const l = space.xyz.lrgb(x / y * 50, 50, (1 - x - y) / y * 50); return Math.min(...l) >= -0.001 * Math.max(...l) }
+	const range = meta[s].range, base = plateBase(s), nat = nativeOf(s), ft = footroom(space[s], meta[s]), id = (...v) => v
+	const inv = s === 'xyz' ? id : space.xyz[s], fwd = s === 'xyz' ? id : space[s].xyz
+	const br = base && meta[base].range.map(([a, b]) => [a - (b - a) * 0.008, b + (b - a) * 0.008])
+	const within = (v, r) => v.every((c, k) => c >= r[k][0] && c <= r[k][1])   // false for NaN
+	return (x, y) => YQ.some((Y) => { try {
+		let X = [x / y * Y, Y, (1 - x - y) / y * Y]; if (nat) X = nat.hub(X)
+		const n = X[0] + X[1] + X[2], hx = X[0] / n, hy = X[1] / n, v = [].concat(inv(...X))
+		if (!within(v, range) || ft && !inTri(ft.tri, hx, hy)) return false
+		const b = fwd(...v), m = b[0] + b[1] + b[2]   // it must encode this chromaticity (poles lie)
+		return m > 0 && Math.abs(b[0] / m - hx) < 0.004 && Math.abs(b[1] / m - hy) < 0.004 && (!base || within(space[s][base](...v), br))
+	} catch { return false } })
+}
 const gamutProgs = new Map()
 function gamutProg(s) {
 	if (gamutProgs.has(s)) return gamutProgs.get(s)
@@ -2218,12 +2234,12 @@ void main() {
 	vec3 col = tosrgb(lin * 0.86);
 	// is this chromaticity reachable inside the space's declared range, at any luminance?
 	bool cov = false;
-	const float YQ[6] = float[6](2.0, 10.0, 25.0, 45.0, 70.0, 95.0);${nat ? `
+	const float YQ[${YQ.length}] = float[${YQ.length}](${YQ.map((v) => v.toFixed(1)).join(', ')});${nat ? `
 	const mat3 TOHUB = mat3(${[0, 3, 6, 1, 4, 7, 2, 5, 8].map(i => nat.toHub[i].toFixed(10)).join(', ')});` : ''}
 	${s === 'rgb'
 		? `vec3 r1 = xyz_lrgb(vec3(xy.x / xy.y, 1.0, (1.0 - xy.x - xy.y) / xy.y) * 50.0);   // sRGB reaches a chromaticity iff its linear rgb is non-negative there – at any luminance, scale cancels; an absolute tolerance at low Y once let a band past the primaries in
 	cov = min(r1.x, min(r1.y, r1.z)) >= -0.001 * max(r1.x, max(r1.y, r1.z));`
-		: `for (int q = 0; q < 6; q++) {
+		: `for (int q = 0; q < ${YQ.length}; q++) {
 		float Yq = YQ[q];
 		vec3 XYZq = vec3(xy.x * Yq / xy.y, Yq, (1.0 - xy.x - xy.y) * Yq / xy.y);${nat ? `
 		XYZq = TOHUB * XYZq;` : ''}

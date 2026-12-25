@@ -1586,6 +1586,19 @@ try {
 	})
 	assert.equal(rendering.samples, 38, 'one-pixel bar and plane quantization agree with the CPU at byte boundaries, under each palette distance')
 	assert.ok(rendering.changed > 0, 'contours preserve coverage and reset across RGB → OKLab → RGB on one canvas; the solid\'s outline rides the body, a cut box closed and its edges whole')
+	// one law, two painters: a chromaticity the GPU plate shows reached is one the CPU's law (reachAt) says is, off the edge itself
+	const parity = await gpu.evaluate(async () => { const { paintGamutGL, gamutStatus, reachAt } = await import('/js/gl.js'), { visibleXYZ } = await import('/js/core.js'), { unGXY } = await import('/js/locus.js')
+		const W = 160, H = 176, cv = Object.assign(document.createElement('canvas'), { width: W, height: H }), out = {}
+		for (const s of ['rgb', 'oklab', 'hsl', 'ycbcr', 'prophoto', 'slog3', 'xyz']) { const end = performance.now() + 60000
+			while (gamutStatus(s) === 'pending' && performance.now() < end) await new Promise((r) => setTimeout(r, 25))
+			if (!paintGamutGL(cv, s)) { out[s] = 'not painted'; continue }
+			const d = cv.getContext('2d').getImageData(0, 0, W, H).data, on = (q) => d[q * 4 + 3] > 200, at = reachAt(s); let n = 0, off = 0
+			for (let j = 1; j < H - 1; j += 3) for (let i = 1; i < W - 1; i += 3) { const k = j * W + i, [x, y] = unGXY([(i + 0.5) * 2, (j + 0.5) * 2])
+				if (!visibleXYZ(x, y, 1 - x - y) || [k - 1, k + 1, k - W, k + W].some((q) => on(q) !== on(k))) continue
+				n++; if (at(x, y) !== on(k)) off++ }
+			out[s] = n > 500 && !off ? 'same' : `${off} of ${n} differ` }
+		return out })
+	assert.deepEqual([...new Set(Object.values(parity))], ['same'], `the xy plate's law, GPU against CPU: ${JSON.stringify(parity)}`)
 	await gpu.close()
 
 	// the software path itself: on a host without a GPU (this one, without CS_GL) a dossier opens through the JS painters
@@ -1598,6 +1611,15 @@ try {
 		const opened = Date.now() - t0
 		assert.equal(await sp.evaluate(() => document.querySelectorAll('#detail .pl.polar, #detail .pl.tric, #detail .pl.triw, #detail .pl.trid').length), 0, 'no GPU: the planes are the JS painter\'s squares')
 		assert.equal(await sp.evaluate(() => document.querySelector('#pl3d .mesh3')?.isConnected && document.querySelectorAll('canvas.mesh3').length === 1), true, 'no GPU: the solid draws on the one shared canvas')
+		// its xy plate is the GPU's picture, filled – it was a lattice of dots: Lab reaches the horseshoe whole, HSL sRGB's triangle
+		const plate = async (pts) => { await sp.waitForFunction(() => { const c = document.querySelector('#gam2d canvas'); return c.getContext('2d').getImageData((0.35 + 0.107) / 0.857 * c.width, (1 - (0.35 + 0.055) / 0.955) * c.height, 1, 1).data[3] === 255 }, null, { timeout: 30000, polling: 250 })
+			return sp.evaluate((pts) => { const c = document.querySelector('#gam2d canvas'); return pts.map(([x, y]) => c.getContext('2d').getImageData((x + 0.107) / 0.857 * c.width, (1 - (y + 0.055) / 0.955) * c.height, 1, 1).data[3]) }, pts) }
+		const IN = [[0.05, 0.65], [0.15, 0.75], [0.25, 0.55], [0.15, 0.25], [0.35, 0.15], [0.45, 0.45], [0.65, 0.32]]   // off the grid's lines, inside the horseshoe
+		await sp.locator('#figseg button[data-v="xy"]').click()
+		assert.deepEqual([await plate(IN), await plate([[0.65, 0.65], [0.05, 0.15]])], [IN.map(() => 255), [0, 0]], 'no GPU: Lab\'s plate is filled to the horseshoe, bare past it')
+		await sp.goto(`${server.origin}/hsl?cb=${Date.now()}`)
+		const hsl = await plate([[0.35, 0.45], [0.55, 0.35], [0.05, 0.65], [0.65, 0.32]])
+		assert.ok(hsl[0] === 255 && hsl[1] === 255 && hsl[2] > 50 && hsl[2] < 90 && hsl[3] > 50 && hsl[3] < 90, `no GPU: HSL fills sRGB's triangle, the visible rest a ghost (${hsl})`)
 		assert.deepEqual(serr, [], 'no GPU: no page errors')
 		console.log(`browser (no GPU): a dossier opens through its JS painters in ${opened} ms`)
 		await sc.close() }
