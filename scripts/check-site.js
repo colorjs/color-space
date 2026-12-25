@@ -154,6 +154,7 @@ try {
 	assert.equal(await specimens.count(),7,'image rail carries the seven canonical specimens')
 	assert.deepEqual(await specimens.evaluateAll(bs=>bs.map(b=>b.title)),['Signal chart – bars, ramps, hue, limits','Color rendition target','Simultaneous contrast – one gray, four surrounds','Video calibration – 75% bars, PLUGE, multiburst','Colormap paths – gray, viridis, plasma, inferno, magma, cool-warm, turbo','Emissive star – clipped core and chromatic glow','The Great Wave – Hokusai'],'specimen order moves from exact diagnostics through scenes and art')
 	assert.equal(await specimens.locator('canvas').count(),3,'all three graphical diagnostics are generated losslessly')
+	await page.waitForFunction(()=>[...document.querySelectorAll('#uppop .upim img')].every(img=>img.complete),null,{timeout:15000})   // lazy: they load as the stripe opens
 	assert.equal(await specimens.locator('img').evaluateAll(imgs=>imgs.length===4&&imgs.every(img=>img.complete&&img.naturalWidth>0)),true,'all four raster specimens decode')
 	const rasterTruth=await specimens.locator('img').evaluateAll(imgs=>{ const raster=img=>{ const c=Object.assign(document.createElement('canvas'),{width:img.naturalWidth,height:img.naturalHeight}),x=c.getContext('2d'); x.drawImage(img,0,0); return {c,x} }, sample=(r,pts)=>pts.map(([a,b])=>[...r.x.getImageData(a,b,1,1).data.slice(0,3)])
 		const maps=raster(imgs[1]), glow=raster(imgs[2]), labels=[]; let y0=0
