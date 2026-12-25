@@ -5766,7 +5766,7 @@ function cpuPlate(m,w,h,off){
 	for(let j=0;j<h;j++) for(let i=0;i<w;i++){ const q=(j*w+i)*4, vis=d[q+3]>0
 		if(!vis&&!(off&&unGXY([0,(j+.5)*k])[1]>=.02)) continue
 		const u=(i+.5)*k, v=(j+.5)*k, x=u|0, y=v|0, fx=u-x, fy=v-y, o=y*MW+x
-		const a=clamp(((m[o]*(1-fx)+m[o+1]*fx)*(1-fy)+(m[o+MW]*(1-fx)+m[o+MW+1]*fx)*fy-.5)/k+.5,0,1)   // the edge a pixel wide
+		const a=clamp(((m[o]*(1-fx)+m[o+1]*fx)*(1-fy)+(m[o+MW]*(1-fx)+m[o+MW+1]*fx)*fy-.5)/Math.min(k,1)+.5,0,1)   // the edge a pixel wide, or a unit where a pixel is more
 		if(!vis){ if(a){ d[q]=d[q+1]=d[q+2]=153; d[q+3]=a*41 } continue }
 		const g=(1-a)*.22, A=a+g
 		for(let n=0;n<3;n++) d[q+n]=(d[q+n]*a+(d[q+n]*.55+76.5)*g)/A

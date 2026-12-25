@@ -54,10 +54,10 @@ const toCatalog = (pg) => pg.evaluate(async () => { const y = document.getElemen
 	await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))) })   // the scroll timeline moves the row's cells on the frames after the scroll
 const server = await serve(SITE)
 const browser = await chromium.launch({ headless: true, executablePath })
-// headless Chrome rasterizes on SwiftShader, where the page paints its JS paths (gl.js softGL): every check but the one
+// headless Chrome without a GPU rasterizes on SwiftShader, where the page paints its JS paths (gl.js softGL): every check but the one
 // below drives the GPU kernels a visitor with a GPU gets (CS_GL), the software path checked on its own
-const softContext = browser.newContext.bind(browser)
-browser.newContext = async (o) => { const c = await softContext(o); await c.addInitScript(() => { globalThis.CS_GL = 'gpu' }); return c }
+const newContext = browser.newContext.bind(browser)
+browser.newContext = async (o) => { const c = await newContext(o); await c.addInitScript(() => { globalThis.CS_GL = 'gpu' }); return c }
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
 const errors = []
 try {
@@ -1601,11 +1601,13 @@ try {
 	assert.deepEqual([...new Set(Object.values(parity))], ['same'], `the xy plate's law, GPU against CPU: ${JSON.stringify(parity)}`)
 	await gpu.close()
 
-	// the software path itself: on a host without a GPU (this one, without CS_GL) a dossier opens through the JS painters
+	// the software path itself: on a host without a GPU (a browser of its own on SwiftShader – a Mac's headless Chrome has
+	// Metal, and the check passed there on the GPU's picture) a dossier opens through the JS painters
 	// – no kernel compiled on the CPU (lab's froze the page 18 s), its planes painted, the solid on the one shared canvas
-	{	const sc = await softContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' }), sp = await sc.newPage(), serr = []
+	{	const sb = await chromium.launch({ headless: true, executablePath, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), sc = await sb.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' }), sp = await sc.newPage(), serr = []
 		sp.on('pageerror', (e) => serr.push(e.message))
 		await sp.goto(`${server.origin}/?cb=${Date.now()}`, { waitUntil: 'networkidle' }); await sp.waitForSelector('.ent[data-s="lab"] .nm')
+		assert.equal(await sp.evaluate(async () => (await import('/js/gl.js')).softGL()), true, 'no GPU: the host rasterizes in software')
 		const t0 = Date.now(); await sp.evaluate(() => document.querySelector('.ent[data-s="lab"] .nm').click())
 		await sp.waitForFunction(() => document.getElementById('detail')?._s === 'lab' && [...document.querySelectorAll('#detail .pl canvas:not(.density)')].every((c) => c.width > 1 && (() => { try { return c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3] > 0 } catch { return false } })()), null, { timeout: 30000, polling: 250 })
 		const opened = Date.now() - t0
@@ -1622,7 +1624,7 @@ try {
 		assert.ok(hsl[0] === 255 && hsl[1] === 255 && hsl[2] > 50 && hsl[2] < 90 && hsl[3] > 50 && hsl[3] < 90, `no GPU: HSL fills sRGB's triangle, the visible rest a ghost (${hsl})`)
 		assert.deepEqual(serr, [], 'no GPU: no page errors')
 		console.log(`browser (no GPU): a dossier opens through its JS painters in ${opened} ms`)
-		await sc.close() }
+		await sb.close() }
 
 	// WebMCP: where the browser offers document.modelContext (stubbed here – the flag isn't Playwright's to set) the page
 	// registers the MCP server's tools and its own `show`. Each library tool answers as mcp.js answers in Node, through
