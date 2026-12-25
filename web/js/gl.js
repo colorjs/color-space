@@ -12,8 +12,8 @@
 // fallback; numeric and palette lenses run here too. Measured-dataset spaces (munsell)
 // ride the same chunks via the `lut` contract — see bindLuts.
 import { glsl, graph, chunks, luts } from '../../dist/color-space-gl.js'
-import { physBound, dirOnly, rtFaithful, space, meta, pathToRgb, classify, locus, LOCUS_EPS, d65, visSolid } from './core.js'
-import { nativeOf } from './definition.js'
+import { physBound, dirOnly, rtFaithful, space, meta, pathToRgb, classify, locus, LOCUS_EPS, d65, visSolid, visibleXYZ } from './core.js'
+import { definitionOf, nativeOf } from './definition.js'
 import { footroom } from './footroom.js'
 export { rtFaithful }
 import NAMES from './names.js'
@@ -2148,6 +2148,10 @@ export const plateBase = (s) => {
 	}
 	return null
 }
+// a space with a primary past the horseshoe (ProPhoto, ACES, the camera gamuts) is a triangle that runs out to it: part of its
+// codes name no color, and the plate shows that corner. Any other space's reach past the horseshoe is only where its
+// channels' conventional ranges end (OKLab's a, b ±0.4) – no limit of the space, no color: nothing to draw
+export const offLocus = (s) => Object.values(definitionOf(s)?.primaries || {}).some(([x, y]) => !visibleXYZ(x, y, 1 - x - y))
 const gamutProgs = new Map()
 function gamutProg(s) {
 	if (gamutProgs.has(s)) return gamutProgs.get(s)
@@ -2164,7 +2168,7 @@ function gamutProg(s) {
 	const base = plateBase(s)
 	let lib
 	try { lib = s === 'rgb' ? glsl('xyz', 'lrgb') : glsl(base ? [['xyz', s], [s, 'xyz'], [s, base]] : [['xyz', s], [s, 'xyz']]) } catch { gamutProgs.set(s, null); return null }
-	const S = san(s)
+	const S = san(s), off = offLocus(s)
 	// a white not D65 is drawn in the space's own XYZ (definition.js nativeOf): a pixel's chromaticity is its own, taken
 	// to the hub before the space reads it – its primaries and white land where the specification prints them
 	const nat = nativeOf(s)
@@ -2200,7 +2204,7 @@ void main() {
 	vec2 f = gl_FragCoord.xy / uRes;
 	vec2 xy = vec2(-0.107 + f.x * 0.857, -0.055 + f.y * 0.955);
 	bool vis = inside(xy);
-	if (!vis && xy.y < 0.02) { O = vec4(0.0); return; }   // xyY degenerates at the x axis
+	if (!vis${off ? ' && xy.y < 0.02' : ''}) { O = vec4(0.0); return; }   // xyY degenerates at the x axis
 	// the horseshoe color: xyY at fixed Y, normalized to full saturation
 	float Y = 32.0;
 	vec3 XYZ = vec3(xy.x * Y / xy.y, Y, (1.0 - xy.x - xy.y) * Y / xy.y);
@@ -2239,12 +2243,9 @@ void main() {
 			}
 		}
 	}`}
-	// beyond the horseshoe no colour exists to SHOW — but the space's declared channel
-	// ranges still encode these chromaticities (Lab/OKLab a·b boxes, prophoto, aces…).
-	// The neutral veil draws that range-limited encoding extent — the channel limits
-	// impose the box's shape — while the colours themselves stay honestly absent.
-	// Inside the horseshoe: vivid = reached within range, ghost = visible but out of range.
-	if (!vis) { O = cov ? vec4(vec3(0.6), 0.16) : vec4(0.0); return; }
+	// beyond the horseshoe no colour exists to SHOW: a neutral veil draws the corner a primary there spans (offLocus).
+	// Inside the horseshoe: vivid = reached within range, ghost = visible but out of range.${off ? `
+	if (!vis) { O = cov ? vec4(vec3(0.6), 0.16) : vec4(0.0); return; }` : ''}
 	O = cov ? vec4(col, 1.0) : vec4(col * 0.55 + 0.30, 0.22);
 }`
 	const st = build(G, FSQ_VS, fs, (o) => {

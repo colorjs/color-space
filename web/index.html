@@ -1752,7 +1752,7 @@ import { footroom } from './js/footroom.js'
 import { locusMarks, locusNames, locusFill, locusPath, gamutPath, surfacePath, GXY, unGXY, limPath, heroLocus, heroNames, heroAt, HERO_LIMS } from './js/locus.js'
 import GROUPS, { BOOKMARKS, STARTER } from './js/groups.js'
 import REACH from './js/reach.js'
-import { plateBase, softGL, warmKernels, glLinking, glSerial, paintPlaneGL, paintBarGL, setMeshCloud, planeGLStatus, hasPlaneGL, hasGamutGL, drawMesh3GL, mesh3Linking, has3dGL, mesh3Canvas, setGLReady, warmGL, warmMesh3, visSurf, lightSurf, paintGamutGL, paintHeroGL, gamutPos, gamutStatus, paintImageChanGL, imageChanStatus, METRICS, siteDist, rtFaithful, addPalette } from './js/gl.js'
+import { plateBase, softGL, warmKernels, glLinking, glSerial, paintPlaneGL, paintBarGL, setMeshCloud, planeGLStatus, hasPlaneGL, hasGamutGL, drawMesh3GL, mesh3Linking, has3dGL, mesh3Canvas, setGLReady, warmGL, warmMesh3, visSurf, lightSurf, paintGamutGL, paintHeroGL, gamutPos, gamutStatus, offLocus, paintImageChanGL, imageChanStatus, METRICS, siteDist, rtFaithful, addPalette } from './js/gl.js'
 import { spaces as wasmSpaces } from '../wasm.js'
 import { cube as lutCube, channelwise as lutChannelwise } from '../lut.js'
 import { profile as iccProfile, kind as iccKind } from '../icc.js'
@@ -5763,7 +5763,7 @@ function paintFwdPlate(el){ const cv=el.querySelector('canvas'), s=selected
 	gamGrid(cv); gamMarker() }
 function fwdBuild(s){ if(FWDQ.has(s)||FWD.has(s)||!space[s]?.xyz) return
 	FWDQ.add(s)
-	const cls=classify(s), dim=cls.ch.length, own=nativeOf(s)?.own
+	const cls=classify(s), dim=cls.ch.length, own=nativeOf(s)?.own, off=offLocus(s)
 	const N=dim<=1?96:dim===2?48:dim===3?15:8, total=N**dim   // ≈2–4k samples whatever the dimension
 	const st={ i:0, out:[] }
 	const step=()=>{ const t0=performance.now()
@@ -5773,7 +5773,7 @@ function fwdBuild(s){ if(FWDQ.has(s)||FWD.has(s)||!space[s]?.xyz) return
 			let X; try{ X=space[s].xyz(...v) }catch{ continue }
 			if(!X.every(isFinite)) continue
 			if(own) X=own(X)
-			const s3=X[0]+X[1]+X[2]; if(!(s3>0)) continue
+			const s3=X[0]+X[1]+X[2]; if(!(s3>0)||!off&&!visibleXYZ(...X)) continue   // past the horseshoe only as the GPU plate goes there
 			let rgb; try{ rgb=rgbF(s,v) }catch{ rgb=[128,128,128] }
 			st.out.push(X[0]/s3,X[1]/s3,...rgb.map(u2=>Math.max(0,Math.min(255,Math.round(u2))))) }
 		FWD.set(s,st.out); FWDQ.delete(s)

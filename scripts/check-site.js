@@ -760,6 +760,17 @@ try {
 	await page.locator('#figseg button[data-v="3d"]').click()
 	await page.locator('#mx').click()
 	await page.waitForFunction(() => document.querySelector('#modal')?.hidden === true)
+	// past the horseshoe the plate is bare, unless a primary of the space stands there: OKLab's channel ranges end far out, where
+	// no color is; ProPhoto's green and blue are imaginary, and its triangle's corners show, veiled
+	{	const plateContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }); await plateContext.addInitScript(() => { localStorage.csFig = 'xy' })
+		const past = async (s, pts) => { const pg = await plateContext.newPage(); await pg.goto(`${server.origin}/${s}?cb=${Date.now()}`)
+			const at = (q) => pg.evaluate((pts) => { const c = document.querySelector('#gam2d canvas'); return c && pts.map(([x, y]) => c.getContext('2d').getImageData((x + 0.107) / 0.857 * c.width, (1 - (y + 0.055) / 0.955) * c.height, 1, 1).data[3]) }, q)
+			await pg.waitForFunction(() => { const c = document.querySelector('#gam2d canvas'); return c?.getContext('2d').getImageData((0.35 + 0.107) / 0.857 * c.width, (1 - (0.35 + 0.055) / 0.955) * c.height, 1, 1).data[3] === 255 })   // the white's neighbourhood painted: the plate is drawn
+			const r = await at(pts); await pg.close(); return r }
+		assert.deepEqual(await past('oklab', [[0.65, 0.65], [0.55, 0.75], [0.05, 0.15], [-0.05, 0.75]]), [0, 0, 0, 0], 'OKLab: no veil past the horseshoe, its a·b box is no gamut')
+		const [corner, out] = await past('prophoto', [[0.07, 0.05], [0.65, 0.65]])
+		assert.ok(corner > 30 && corner < 60 && out === 0, `ProPhoto: the corner its imaginary blue spans is veiled, nothing past its triangle (${corner}, ${out})`)
+		await plateContext.close() }
 
 	// the definition a searcher comes for: the channels at the head of the record's first column, the origin beside them;
 	// the primaries (x and y named as a channel is, the white its mark) the first column's last item, the matrix the
