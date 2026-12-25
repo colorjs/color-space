@@ -36,10 +36,11 @@ var lms = {
 			-0.2263, 1.1653, 0.0457,
 			0.00000, 0.00000, 0.9182],
 		BFD: M_BRADFORD,   // Lam 1985 – one copy, the one xyz.js adapts with (this table once read -0.0686 for -0.0685)
+		// linear transform of the revised CIECAM97s (Fairchild 2001, Eq. 2)
 		CAT97: [
 			0.8562, 0.3372, -0.1934,
 			-0.8360, 1.8327, 0.0033,
-			0.0357, -0.00469, 1.0112],
+			0.0357, -0.0469, 1.0112],
 		CAT00: [
 			0.7982, 0.3389, -0.1371,
 			-0.5918, 1.5512, 0.0406,
@@ -53,11 +54,11 @@ var lms = {
 			0.401288, 0.650173, -0.051461,
 			-0.250268, 1.204414, 0.045854,
 			-0.002079, 0.048952, 0.953127],
-		// Stockman & Sharpe 2000 physiological cone fundamentals (CIE 170-1:2006)
+		// Stockman & Sharpe 2000 cone fundamentals from the CIE 2012 2° XYZ (not the 1931 XYZ): inverse of CIE 170-2's LMS → XYZ
 		SS2000: [
 			0.210576, 0.855098, -0.0396983,
-			-0.417076, 1.17726, 0.0722496,
-			0.0, 0.0, 0.516573]
+			-0.417076, 1.17726, 0.0786283,
+			0.0, 0.0, 0.516835]
 	}
 };
 

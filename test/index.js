@@ -829,6 +829,22 @@ test('lms: lms <-> xyz', function () {
 	is((space.lms.xyz(...space.xyz.lms(10, 20, 30))).map(round(1)), [10, 20, 30]);
 });
 
+test('lms: the matrices against their published inverses', () => {
+	const { BFD, CAT97, CAT00, CAT02, CAT16, HPE, SS2000 } = space.lms.matrix, I = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+	const rows = m => [0, 3, 6].map(i => m[i] + m[i + 1] + m[i + 2])
+	// normalized to the equal-energy white: X = Y = Z gives L = M = S, to the printed digits
+	for (const [name, m] of Object.entries({ BFD, CAT97, CAT00, CAT02, CAT16, HPE })) is(near(rows(m), [1, 1, 1], 1.5e-4), true, `${name}: rows sum to 1`)
+
+	// Fairchild 2001, 'A Revision of CIECAM97s for Practical Applications', Color Res. Appl. 26(6):418, Eq. 2 prints M and
+	// its inverse (http://markfairchild.org/PDFs/PAP10.pdf); M32 read -0.00469 here until #74
+	const inv97 = [0.9874, -0.1768, 0.1894, 0.4504, 0.4649, 0.0846, -0.0139, 0.0278, 0.9861]
+	is(near(mul3(CAT97, inv97), I, 2e-4), true, 'CAT97 × its printed inverse')
+
+	// CIE 170-2:2015 2° LMS → XYZ, as CVRL's cie2012xyz2 and colour-science 0.4.7 (LMS_2_degree_cmfs_to_XYZ_2_degree_cmfs) have it
+	const xyz2012 = [1.94735469, -1.41445123, 0.36476327, 0.68990272, 0.34832189, 0, 0, 0, 1.93485343]
+	is(near(mul3(SS2000, xyz2012), I, 2e-6), true, 'SS2000 × the CIE matrix')
+});
+
 
 
 // lchab = polar of lab (D50). Reference values from colorjs.io `lch`.

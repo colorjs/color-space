@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `color-space/ocio`: a space that is not a camera's (CIE XYZ, Rec.709, P3-D65, Rec.2020, Adobe RGB, ProPhoto and the other working and display RGB, 27 in all) adapts to the ACES white by Bradford, as the Academy's Studio config does. It used CAT02, which put Linear Rec.709, P3-D65 and Rec.2020 0.35 to 0.40% from the Studio colorspaces of the same names (codes from 0 up). Camera gamuts and logs keep CAT02, V-Gamut and REDWideGamutRGB Bradford. `npm test` now runs the 25 colorspaces both configs carry against the Studio config OpenColorIO 2.6.0 builds in: 20 the same to 1e-10, five within 7e-5 for a cause it pins ([docs/formula-verification.md](docs/formula-verification.md#opencolorio-config-against-the-academys-studio-config)).
+- `lms.matrix.CAT97`: the third row's middle entry is -0.0469 (Fairchild 2001, Eq. 2), not -0.00469; equal-energy white (100, 100, 100) came out as (100, 100, 104.2) ([#74](https://github.com/colorjs/color-space/issues/74), found by Navjot Singh).
+- `lms.matrix.SS2000`: the S column is 0.0786283 and 0.516835, the inverse of the CIE 170-2 matrix, not 0.0722496 and 0.516573. No default conversion uses either matrix.
 
 ## [3.6.0] - 2026-11-10
 
