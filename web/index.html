@@ -2720,7 +2720,8 @@ let urlTT=0, PEEK=false   // PEEK: a suggestion shown on the page, not taken
 let urlPend=false, urlPush=false
 // push: a new place – a card opened, or closed – an entry of its own, Back's to return to; else the entry in hand rewritten
 const urlWrite=(u,push=false)=>{ urlLast=u; urlPush||=push; if(urlPend) return; urlPend=true
-	requestAnimationFrame(()=>setTimeout(()=>{ const p=urlPush&&urlLast!==location.pathname+location.search+location.hash; urlPend=urlPush=false; history[p?'pushState':'replaceState'](null,'',urlLast) })) }
+	requestAnimationFrame(()=>setTimeout(()=>{ urlLast=urlLast.replace(/(\?[^#]*)?(?=#|$)/,keepSearch())   // the search as it stands now: one let go since the call came back with it
+		const p=urlPush&&urlLast!==location.pathname+location.search+location.hash; urlPend=urlPush=false; history[p?'pushState':'replaceState'](null,'',urlLast) })) }
 function syncURL(hx){ const now=performance.now(), wait=250-(now-urlT)
 	if(wait>0){ clearTimeout(urlTT); urlTT=setTimeout(()=>{ if(!PDOWN) syncURL() },wait); return }   // a throttle keeps its trailing write – the last color of a burst (typing, a click) must reach the URL
 	// a hash we did not write is a NAVIGATION in flight (a FAQ specimen link, the boot

@@ -252,6 +252,12 @@ try {
 	await search.press('Escape')
 	assert.equal(new URL(page.url()).searchParams.get('find'), null, 'and leaves it when let go')
 	assert.equal(await search.inputValue(), '', 'Esc empties the query')
+	await search.fill('oklch')   // …and with another write of the address on its way: a card opened in the same frame had read the search it was about to lose
+	await page.waitForURL((u) => u.searchParams.get('find') === 'oklch')
+	await page.evaluate(() => { document.querySelector('.ent[data-s="oklch"] a[href]').click(); document.getElementById('fq').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+	await page.waitForURL((u) => u.pathname.endsWith('/oklch'))
+	assert.equal(new URL(page.url()).searchParams.get('find'), null, 'a search let go stays gone from the address a card is about to write')
+	await page.locator('#mx').click(); await page.waitForURL((u) => !u.pathname.endsWith('/oklch'))
 	await search.fill('display-p3')
 	assert.equal(await page.locator('.ent[data-s="p3"]').isVisible(), true, 'a CSS id finds its space – a hyphen reads as the name\'s space')
 	await search.press('Escape')
