@@ -94,6 +94,26 @@ These are errors that color-space found or confirmed while implementing publishe
 - **Proof:** `spaces/hellwig2022-hk.js` (implementation notes) inverts in closed form. The test `bona-fide reference values` (entries `hellwig2022-hk`, hellwig2022-hk → xyz) pins the inverse against coloraide 8.13.1, which derives C from M first.
 - **Status:** found here. Reported: [colour-science/colour#1423](https://github.com/colour-science/colour/issues/1423) (2026-10-19), closed as completed on 2026-10-21; a fix is proposed on a fork ([Rahul-cs50/colour@de3c637](https://github.com/Rahul-cs50/colour/commit/de3c63797e8d945a2115e01a4e6bf8fd06c217a8)), checked here to round-trip. colour-science 0.4.7 was run, and the develop source was re-checked online on 2026-10-19.
 
+### colour-science: the CMCCAT97 matrix
+
+- **Source:** colour-science 0.4.7 and develop (2026-12-25), `CAT_CMCCAT97`, the `'CMCCAT97'` entry of `CHROMATIC_ADAPTATION_TRANSFORMS` ([source](https://github.com/colour-science/colour/blob/develop/colour/adaptation/datasets/cat.py)). It cites Westland, Ripamonti & Cheung, *Computational Colour Science Using MATLAB*, 2nd ed., 2012, p. 80.
+- **As implemented:** rows (0.8951, −0.7502, 0.0389), (0.2664, 1.7135, 0.0685), (−0.1614, 0.0367, 1.0296): the Bradford matrix transposed, with the sign of 0.0685 lost.
+- **Correct:** CMCCAT97 uses the Bradford matrix itself: rows (0.8951, 0.2664, −0.1614), (−0.7502, 1.7135, 0.0367), (0.0389, −0.0685, 1.0296). The book's authors have it so in the `cmccat97.m` of their own toolbox, v1.3 ([mirror](https://github.com/suk1998/Gamut-Mapping/blob/master/cmccat97.m)).
+- **Why:** each row of a matrix normalized to the equal-energy white sums to 1. Bradford's do, to 1e-4; these sum to 0.1838, 2.0484 and 0.9049.
+- **Consequence:** `chromatic_adaptation(XYZ, …, method='Von Kries', transform='CMCCAT97')` takes XYZ (0.2065, 0.1220, 0.0514) from D65 to A as (0.2750, 0.1108, 0.0444); with `'Bradford'` it is (0.2568, 0.1404, 0.0156).
+- **Proof:** `spaces/xyz.js` (`M_BRADFORD`). The test `lms: the matrices against their published inverses` pins its row sums; colour-science's matrix is not used here.
+- **Status:** found here. Reported: [colour-science/colour#1439](https://github.com/colour-science/colour/issues/1439) (2026-12-25). colour-science 0.4.7 was run and the develop source re-checked online. The book was not read, so the slip may be in its print.
+
+### Fairchild 2001: *A Revision of CIECAM97s for Practical Applications*, Appendix C
+
+- **Source:** M. D. Fairchild, "A Revision of CIECAM97s for Practical Applications", *Color Research & Application* 26(6):418–427, 2001 ([doi:10.1002/col.1061](https://doi.org/10.1002/col.1061)), eqs. C.2 and C.4, as printed in the [author's PDF](http://markfairchild.org/PDFs/PAP10.pdf).
+- **As printed (1):** the second row of Li et al.'s matrix (eq. C.2) is −0.5918, 1.5512, 0.0357.
+  **Correct:** −0.5918, 1.5512, 0.0406, as colour-science 0.4.7 (`CAT_CMCCAT2000`) and Westland's toolbox v1.3 ([cmccat00.m](https://github.com/suk1998/Gamut-Mapping/blob/master/cmccat00.m)) have it. The row then sums to 1; as printed it sums to 0.9951. 0.0357 is the entry in the same place of eq. C.4.
+- **As printed (2):** the third row of Süsstrunk et al.'s matrix (eq. C.4) starts with 0.0294.
+  **Correct (probable):** 0.0297, as in colour-science 0.4.7 (`CAT_SHARP`). The row then sums to 1; as printed it sums to 0.9997. The Süsstrunk paper was not read.
+- **Proof:** `spaces/lms.js` (`CAT00`). The test `lms: the matrices against their published inverses` pins its row sums to 1. Süsstrunk's matrix is not in color-space.
+- **Status:** found here (2026-12-25). Not reported yet. Read in the author's PDF only; the journal's print was not checked. The matrix the paper proposes (eqs. 2 and C.1) is right, and its printed inverse agrees with it.
+
 ### Yıldız 2026: Helmlab, §3.1 Stage 10 (neutral correction)
 
 - **Source:** G. Yıldız, "Helmlab: A Data-Driven Analytical Color Space for UI Design Systems", arXiv:2602.23010v3 (2026-05-06), §3.1 Stage 10 and §2 "Achromatic integrity" ([arXiv](https://arxiv.org/abs/2602.23010)); the same text is in the repository's paper/helmlab.tex at the helmlab 1.0.0 release ([a0d7389](https://github.com/Grkmyldz148/helmlab/blob/a0d7389df929eb6b303673276019a7fcea58584c/paper/helmlab.tex)).
