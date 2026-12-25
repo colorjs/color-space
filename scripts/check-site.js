@@ -1305,7 +1305,7 @@ try {
 	// turn – they stood still for its length. (In a context of its own, after the page's own held-pointer checks: a second
 	// page's orbit beside them is load on their 30 ms waits)
 	{	const tc=await browser.newContext({ viewport:{ width:1440, height:900 } }), turn=await tc.newPage(); turn.on('pageerror',e=>errors.push(e.message))
-		await turn.goto(`${server.origin}/oklch?sw&cb=${Date.now()}`,{waitUntil:'networkidle'})
+		await turn.goto(`${server.origin}/oklch?cb=${Date.now()}`,{waitUntil:'networkidle'})
 		await turn.waitForSelector('#modal:not([hidden]) #dtitle')
 		await turn.waitForFunction(()=>{ const el=document.querySelector('.vgrp[data-f="3d"] #pl3d'); return el&&!el.classList.contains('busy') },null,{timeout:60000})
 		const o0=await turn.evaluate(()=>[...document.querySelectorAll('#bigch .nv')].map(e=>e.value).join(' ')), plane=()=>turn.evaluate(()=>document.querySelector('#detail .pl canvas').toDataURL())
@@ -1337,7 +1337,9 @@ try {
 					globalThis.__fig.push(f) }
 				requestAnimationFrame(tick) }
 			requestAnimationFrame(tick) })
-		await slow.goto(`${server.origin}/cam16-ucs?sw&cb=${Date.now()}`,{waitUntil:'networkidle'})
+		// no ?sw, no networkidle: a new context fetched the whole offline shell (132 requests) beside its kernels, and on a slow
+		// runner the network was not quiet in 30 s (a red run, 2026-12-25) – each wait below names what it waits for
+		await slow.goto(`${server.origin}/cam16-ucs?cb=${Date.now()}`)
 		await slow.waitForFunction(()=>globalThis.__fig.some(f=>f.drawn&&!f.busy),null,{timeout:60000})
 		const fig=await slow.evaluate(()=>globalThis.__fig), wait=fig.filter(f=>f.busy&&!f.drawn), span=a=>a.length?Math.round(a.at(-1).t-a[0].t):0
 		assert.ok(span(wait)>600,`the solid's figure waits through its programs' link (${span(wait)} ms of 900)`)
@@ -1347,7 +1349,7 @@ try {
 		assert.ok(fig.at(-1).body&&!fig.at(-1).disc,'the solid landed: its canvas in view, the disc gone')
 		// …and a space with no solid of its own – CMYK: its figure the chromaticity plate, laid flat – awaits none: the pulse
 		// ended there too (it hung: the plate's draw returns before the solid's)
-		await slow.goto(`${server.origin}/cmyk?sw&cb=${Date.now()}`,{waitUntil:'networkidle'})
+		await slow.goto(`${server.origin}/cmyk?cb=${Date.now()}`)
 		await slow.waitForFunction(()=>{ const el=document.querySelector('#pl3d'); return el&&!el.classList.contains('busy') },null,{timeout:15000}).catch(()=>assert.fail('the plate of a space with no solid waits on one forever'))
 		await lc.close() }
 	// Exercise the staged renderer directly, with a fresh module instance and no
