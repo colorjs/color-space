@@ -1314,6 +1314,7 @@ try {
 	await page.goto(`${server.origin}/oklab?cb=${Date.now()}`)
 	await page.waitForSelector('#modal:not([hidden]) #dtitle')
 	assert.match(await page.locator('#dtitle').innerText(), /oklab/i, 'offline navigation opens the dossier from the cached shell')
+	assert.ok(await page.evaluate(() => document.querySelector('link[href*="page.css"]').sheet?.cssRules.length > 1000), '…in its styles: the shared sheet comes from the cache too')
 	await context.setOffline(false)
 
 	// a hand turning the solid holds no color: with the orbit on (motion not reduced), the planes go on repainting under the

@@ -16,7 +16,7 @@
  * for what each language has translated (scripts/i18n.js plan), and ships each one's
  * compiled runtime table as i18n/<lang>.json – the sources themselves never ship.
  */
-import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs'
+import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync, readdirSync, existsSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join, relative } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -180,7 +180,7 @@ export async function buildSite({ out = site, i18n = join(root, 'web/i18n') } = 
 		rewrite(join(out, 'index.html'), [['<pre class="snip" id="citebib"></pre>', `<pre class="snip" id="citebib">${h(bibtex)}</pre>`], ['<pre class="snip" id="citeapa"></pre>', `<pre class="snip" id="citeapa">${h(apa)}</pre>`]])
 	}
 	// ── extract the app module out of index.html into js/app.js: the page parses lighter,
-	// the module graph preloads from the head (below), and the module minifies with the
+	// the module graph preloads beside it (below), and the module minifies with the
 	// rest. Specifiers rebase from the page root to js/ — './js/x' → './x', './vendor/x' →
 	// '../vendor/x' (the lazy naga-wasm); the '../' runtime modules (wasm/lut/icc) land beside
 	// the site root, one level up from js/, so the web-form '../x.js' specifiers are ALREADY
@@ -192,6 +192,16 @@ export async function buildSite({ out = site, i18n = join(root, 'web/i18n') } = 
 		writeFileSync(join(out, 'js/app.js'), m[1])
 		rewrite(join(out, 'js/app.js'), [["'./js/", "'./"], ["'./vendor/", "'../vendor/"]])
 	}
+	// …and its styles into page.css, one sheet beside tokens.css for every document: inlined, they were 202 kB of each, 670 MB
+	// of a site GitHub Pages caps at 1 GB. Whitespace and comments go, the rules stay as written (esbuild's syntax pass turns
+	// oklch() into sRGB). The hash rides the query, not the name: a document cached over a deploy (Pages: 10 min) still finds
+	// a sheet, a fresh one never meets the last deploy's
+	const style = readFileSync(join(out, 'index.html'), 'utf8').match(/<style>([\s\S]*?)<\/style>/)
+	if (!style) throw new Error('build-site: the page\'s <style> not found in index.html')
+	const { code: css } = await esbuild.transform(style[1], { loader: 'css', minifyWhitespace: true })
+	const sheet = `./page.css?${createHash('sha1').update(css).digest('hex').slice(0, 10)}`, tokens = '<link href="./tokens.css" rel="stylesheet">'
+	writeFileSync(join(out, 'page.css'), css)
+	rewrite(join(out, 'index.html'), [[style[0], ''], [tokens, `${tokens}<link href="${sheet}" rel="stylesheet">`]])
 	// web/ speaks repo-relative paths; the staged site speaks root-relative —
 	// rewrite AFTER generation (build() re-emits index.html from the web source)
 	rewrite(join(out, 'js/core.js'), [["'../../dist/color-space.js'", "'../dist/color-space.js'"], ["'../../math.js'", "'../math.js'"], ["'../../css.js'", "'../css.js'"]])
@@ -231,8 +241,10 @@ export async function buildSite({ out = site, i18n = join(root, 'web/i18n') } = 
 	// ── flatten the load waterfall (LAST — the guards above read the pre-minified
 	// staged sources): compact data.json, BFS the staged import graph from the two
 	// entry modules, minify every module in it, and preload the WHOLE graph (plus the
-	// data.json fetch) from the head — the browser fetches everything at once instead
-	// of discovering each level after parsing the one above
+	// data.json fetch) right before the app — the browser fetches everything at once instead
+	// of discovering each level after parsing the one above. Not from the head: Pages sends every
+	// response at once, whatever its priority, and there the graph held the sheets, and the first
+	// paint, back; a module runs only once the document is parsed, so here they lose nothing
 	writeFileSync(join(out, 'data.json'), JSON.stringify(JSON.parse(readFileSync(join(out, 'data.json'), 'utf8'))))
 	{	const spec = (code) => [...code.matchAll(/(?:import|from)\s*['"](\.[^'"]+)['"]/g)].map((x) => x[1])
 		const graph = ['js/app.js', 'js/tip.js'], seen = new Set(graph)
@@ -250,7 +262,8 @@ export async function buildSite({ out = site, i18n = join(root, 'web/i18n') } = 
 		}
 		const links = `<link rel="preload" href="./data.json" as="fetch" crossorigin>` +
 			graph.map((p) => `<link rel="modulepreload" href="./${p}">`).join('')
-		rewrite(join(out, 'index.html'), [['<link href="./tokens.css" rel="stylesheet">', `<link href="./tokens.css" rel="stylesheet">${links}`]])
+		const app = '<script type="module" src="./js/app.js"></script>'
+		rewrite(join(out, 'index.html'), [[app, links + app]])
 	}
 	// per-space documents stamp LAST — byte-copies of the now-final index.html, in English and
 	// in every language the plan stamps
@@ -281,9 +294,15 @@ export async function buildSite({ out = site, i18n = join(root, 'web/i18n') } = 
 		for (const p of ['index.html', ...langs.map((c) => `${c}/index.html`), ...files]) h.update(readFileSync(join(out, p)))
 		rewrite(join(out, 'sw.js'), [
 			["const VERSION = 'dev'", `const VERSION = '${h.digest('hex').slice(0, 10)}'`],
-			["const ASSETS = ['./']", `const ASSETS = ${JSON.stringify(['./', ...langs.map((c) => `./${c}/`), ...files.map((p) => './' + p)])}`],
+			["const ASSETS = ['./']", `const ASSETS = ${JSON.stringify(['./', ...langs.map((c) => `./${c}/`), ...files.map((p) => p === 'page.css' ? sheet : './' + p)])}`],
 			["const LANGS = []", `const LANGS = ${JSON.stringify(langs)}`],
 		])
+	}
+	// GitHub Pages publishes up to 1 GB (docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits):
+	// the build stops at nine tenths of it, while there is still room to act
+	{	const mb = Math.round(readdirSync(out, { recursive: true }).reduce((n, f) => { const s = statSync(join(out, f)); return s.isFile() ? n + s.size : n }, 0) / 1e6)
+		if (mb > 900) throw new Error(`build-site: the site is ${mb} MB, GitHub Pages publishes 1000 at most – find what every page repeats and share it`)
+		console.log(`site: ${mb} MB of GitHub Pages' 1000`)
 	}
 }
 

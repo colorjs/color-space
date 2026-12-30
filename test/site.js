@@ -1,6 +1,7 @@
 // The site's tests – the atlas (web/) and its build (_site): the page's integrity, its modules, the staged
 // build. Run by CI (npm run test:site), never by a publish: the package ships the library, not the site
 import { existsSync, readFileSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import space from '../index.js'
 import test, { is } from 'tst'
 import './stops.js' // the field's gradients and lists: CSS's syntax and interpolation
@@ -57,6 +58,13 @@ test('integrity — _site: builds complete (a page + sitemap entry per space)', 
 	is(readFileSync(`${site}/spaces/xyb.js`, 'utf8') === readFileSync(new URL('../spaces/xyb.js', import.meta.url), 'utf8'), true, 'the sources ship for the tab to fetch')
 	is(/\.\/spaces\//.test(readFileSync(`${site}/sw.js`, 'utf8')), false, 'and stay out of the offline precache')
 	is(readFileSync(`${site}/llms.txt`, 'utf8').includes('- [slog3](https://color-space.io/slog3): '), true, 'llms.txt links every space to its page')
+	// one sheet for every document – inlined, it was three fifths of a site over the 1 GB GitHub Pages publishes – named by
+	// its bytes and kept offline; the modules asked for after the page's words, or they hold the sheets and the first paint back
+	const sheet = `page.css?${createHash('sha1').update(readFileSync(`${site}/page.css`)).digest('hex').slice(0, 10)}`
+	for (const [f, up] of [['index', './'], ['lms', './'], ['ja/index', '../'], ['ja/xyb', '../']]) { const h = readFileSync(`${site}/${f}.html`, 'utf8')
+		is([h.includes('<style'), h.includes(`<link href="${up}tokens.css" rel="stylesheet"><link href="${up}${sheet}" rel="stylesheet">`)], [false, true], `${f}: its styles are the shared sheet's`)
+		is(h.indexOf('rel="modulepreload"') > h.indexOf('id="ftr"'), true, `${f}: no module is asked for before the page itself`) }
+	is(readFileSync(`${site}/sw.js`, 'utf8').includes(`"./${sheet}"`), true, 'the sheet is kept offline')
 	// social cards + structured data: every space page carries its own card, the
 	// sitemap carries images + per-space git lastmod, and the Dataset JSON-LD
 	// stays on the index alone (a copy on every space page would read as spam)
