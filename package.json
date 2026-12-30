@@ -33,7 +33,12 @@
     "munsell",
     "aces",
     "slog3",
-    "cinema"
+    "cinema",
+    "lut",
+    "icc",
+    "ocio",
+    "glsl",
+    "wgsl"
   ],
   "repository": "colorjs/color-space",
   "homepage": "https://color-space.io/",

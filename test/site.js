@@ -38,14 +38,25 @@ test('integrity — _site: builds complete (a page + sitemap entry per space)', 
 	const lmsPage = readFileSync(`${site}/lms.html`, 'utf8')
 	is(lmsPage.split('<title>LMS Color Space').length - 1, 1, 'LMS page titles its display name, not the slug')
 	const slogPage = readFileSync(`${site}/slog3.html`, 'utf8')
-	is(slogPage.includes('<title>S-Log3 Color Space: Ranges, Converter &amp; .cube LUT</title>'), true, 'LUT-capable camera log titles the display name and the LUT')
+	is(slogPage.includes('<title>S-Log3 Color Space: Rec. 709 LUT, Formula &amp; Converter</title>'), true, 'LUT-capable camera log titles the display name and the LUT')
+	is(readFileSync(`${site}/rec709.html`, 'utf8').includes('<title>Rec. 709 (BT.709) Color Space: ICC Profile, Primaries, XYZ Matrix &amp; Converter</title>'), true, 'Rec. 709 itself offers no LUT to Rec. 709')
 	const proPage = readFileSync(`${site}/prophoto.html`, 'utf8')
-	is(proPage.includes('<title>ProPhoto RGB (ROMM RGB) Color Space: Primaries, XYZ Matrix &amp; Converter</title>'), true, 'an RGB space titles its other name, primaries and matrix')
+	is(proPage.includes('<title>ProPhoto RGB (ROMM RGB) Color Space: ICC Profile, Primaries, XYZ Matrix &amp; Converter</title>'), true, 'an RGB space titles its other name, profile, primaries and matrix')
 	is(/<meta name="description" content="[^"]*RGB → XYZ matrix and a converter to \d+ other spaces\.">/.test(proPage), true, 'its snippet closes on what the page holds')
 	is(readFileSync(`${site}/xyy.html`, 'utf8').includes('<title>CIE xyY Color Space:'), true, 'an alias that spells the name out stands alone')
 	is(readFileSync(`${site}/gray.html`, 'utf8').includes('<title>Gray Color Space: Channels, Ranges &amp; Converter</title>'), true, 'a lowercase alias (grey) stays out of the title')
 	is(/<meta name="description" content="[^"]*\.cube LUTs to Rec\. 709, P3 and other spaces\.">/.test(slogPage), true, 'a camera log’s snippet closes on its LUTs')
 	is(/<meta name="description" content="[^"]*。チャンネル、範囲、[^" ]*">/.test(readFileSync(`${site}/ja/xyb.html`, 'utf8')), true, 'a Japanese snippet joins its offer with no space')
+	// a space's page is its card: first in the document, before the words every page shares – and those out of its snippets
+	is(slogPage.indexOf('id="modal"') < slogPage.indexOf('id="hero"') && slogPage.indexOf('id="modal"') > 0, true, 'the card leads the document')
+	is(['introcopy', 'faq', 'compare'].map(c => slogPage.includes(`<section class="${c}" data-nosnippet`)), [true, true, true], 'the shared sections stay out of a space page\'s snippets')
+	is(readFileSync(`${site}/index.html`, 'utf8').includes('data-nosnippet'), false, 'the index is quoted whole')
+	// the formula is in the page: the file that converts the space, as the source tab shows it – and as it fetches any other's
+	const unesc = (t) => t.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'), srcOf = (h) => unesc(h.match(/<pre class="srcdoc" id="srcdoc" data-s="[^"]+">([\s\S]*?)<\/pre>/)?.[1] ?? '')
+	for (const s of ['slog3', 'xyb', 'munsell']) is(srcOf(readFileSync(`${site}/${s}.html`, 'utf8')) === readFileSync(new URL(`../spaces/${s}.js`, import.meta.url), 'utf8'), true, `${s}: its source in its page, byte for byte`)
+	is(readFileSync(`${site}/spaces/xyb.js`, 'utf8') === readFileSync(new URL('../spaces/xyb.js', import.meta.url), 'utf8'), true, 'the sources ship for the tab to fetch')
+	is(/\.\/spaces\//.test(readFileSync(`${site}/sw.js`, 'utf8')), false, 'and stay out of the offline precache')
+	is(readFileSync(`${site}/llms.txt`, 'utf8').includes('- [slog3](https://color-space.io/slog3): '), true, 'llms.txt links every space to its page')
 	// social cards + structured data: every space page carries its own card, the
 	// sitemap carries images + per-space git lastmod, and the Dataset JSON-LD
 	// stays on the index alone (a copy on every space page would read as spam)
@@ -276,4 +287,21 @@ test('integrity — space cards: ranges without dots, the mark before the link',
 	is(html.includes(' · '), false, 'no middle dot between the channel ranges')
 	is(/<span class="url"><img src="data:image\/png;base64,/.test(html), true, 'the site mark leads the link')
 	is(html.includes('class="dia"'), false, 'no rhombus before the description')
+})
+
+// "How much wider is Display P3 than sRGB?" – the answer's every number is the library's own: areas from the specs'
+// primaries (data.json gamuts) on CIE 1931 xy and CIE 1976 u′v′ (u′ = 4x / (−2x + 12y + 3), v′ = 9y / (−2x + 12y + 3), CIE 15:2018),
+// the share of visible colors from web/js/reach.js. Published for P3: ≈ 25% by u′v′ area, ≈ 50% by volume
+// (https://en.wikipedia.org/wiki/DCI-P3)
+test('faq: the gamut sizes are the library\'s', async () => {
+	const { gamuts, spaces } = JSON.parse(readFileSync(new URL('../data.json', import.meta.url), 'utf8')), { default: REACH } = await import('../web/js/reach.js')
+	const area = ([a, b, c]) => Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2, uv = ([x, y]) => { const d = -2 * x + 12 * y + 3; return [4 * x / d, 9 * y / d] }
+	const tri = (s) => { const { r, g, b } = gamuts[spaces[s].gamut].primaries; return [r, g, b] }, pc = (v) => Math.round((v - 1) * 100)
+	const wider = (s) => [pc(area(tri(s)) / area(tri('rgb'))), pc(area(tri(s).map(uv)) / area(tri('rgb').map(uv))), pc(REACH[s][1])]
+	const faq = JSON.parse(readFileSync(new URL('../web/i18n/en.json', import.meta.url), 'utf8')), said = (k) => [...faq[k].replace(/<[^>]+>|“[^”]*”/g, '').matchAll(/(\d+)%/g)].map((m) => +m[1])
+	is(said('faq.wide.p1'), wider('p3'), 'Display P3')
+	is(['a98rgb', 'rec2020', 'prophoto'].map((s, i) => said(`faq.wide.li${i + 1}`)), ['a98rgb', 'rec2020', 'prophoto'].map(wider), 'Adobe RGB, Rec. 2020, ProPhoto RGB')
+	for (const l of ['ar', 'de', 'es', 'fr', 'hi', 'id', 'it', 'ja', 'ko', 'pt', 'ru', 'tr', 'uk', 'zh-Hans']) {
+		const j = JSON.parse(readFileSync(new URL(`../web/i18n/${l}.json`, import.meta.url), 'utf8')), nums = (k) => [...j[k].replace(/<[^>]+>/g, '').matchAll(/(\d+)[\s\u00a0\u202f]?%|%(\d+)/g)].map((m) => +(m[1] ?? m[2])).filter((n) => n !== 25)
+		is([nums('faq.wide.p1').sort((a, b) => a - b), ...[1, 2, 3].map((i) => nums(`faq.wide.li${i}`))], [wider('p3').sort((a, b) => a - b), ...['a98rgb', 'rec2020', 'prophoto'].map(wider)], `${l}: the same numbers`) }
 })

@@ -109,6 +109,7 @@ export async function buildSite({ out = site, i18n = join(root, 'web/i18n') } = 
 	mkdirSync(join(out, 'dist'), { recursive: true })
 	for (const f of ['color-space.js', 'color-space-gl.js']) cpSync(join(root, 'dist', f), join(out, 'dist', f))
 	cpSync(join(root, 'wasm'), join(out, 'wasm'), { recursive: true })
+	cpSync(join(root, 'spaces'), join(out, 'spaces'), { recursive: true })   // the card's source tab fetches a space's file
 	// the data modules the page imports on demand – kept in web/js too, so the page served from its source finds them;
 	// written only when their bytes change
 	const both = (f, text) => { const src = join(root, 'web/js', f); if (!existsSync(src) || readFileSync(src, 'utf8') !== text) writeFileSync(src, text); writeFileSync(join(out, 'js', f), text) }
@@ -266,7 +267,8 @@ export async function buildSite({ out = site, i18n = join(root, 'web/i18n') } = 
 	// invalidates the cache exactly when bytes change.
 	// vendor/naga-wasm (2 MB, loaded only when a shader tab opens) stays out of the precache – and the spaces' share cards
 	// (img/og/<space>.jpg, 221 of them, 10 MB): a crawler's, no page shows one, and every first visit downloaded them all
-	{	const skip = /\.(html|xml|txt|md)$|(^|\/)(CNAME|sw\.js)$|^vendor\/naga-wasm\/|^img\/og\//
+	// – and the spaces' sources (spaces/, 0.6 MB), one fetched when its tab is picked
+	{	const skip = /\.(html|xml|txt|md)$|(^|\/)(CNAME|sw\.js)$|^vendor\/naga-wasm\/|^img\/og\/|^spaces\//
 		const files = []
 		const walk = (d) => { for (const f of readdirSync(join(out, d), { withFileTypes: true })) {
 			const p = d ? `${d}/${f.name}` : f.name

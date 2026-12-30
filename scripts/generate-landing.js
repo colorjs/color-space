@@ -107,8 +107,8 @@ inject(/(<a href="https:\/\/github\.com\/colorjs\/color-space" title=")[^"·]*( 
 if (firstPaint(html) !== html) throw new Error('web/index.html: its first-paint markup is stale – run: node scripts/first-paint.js')
 // the meta descriptions carry no live count by design — the counts live in #nn and the per-space stamps
 html = html.replace(/any of \d+ × \d+ pairs/g, `any of ${spaceCount} × ${spaceCount - 1} pairs`)
-// the registry as a schema.org Dataset + WebApplication + FAQPage — Google Dataset Search
-// and rich FAQ snippets; homepage only (stampSpacePages strips it — a copy on every space page would read as spam)
+// the registry as a schema.org Dataset + WebApplication + FAQPage — Google Dataset Search, and the questions as data
+// (Google shows no FAQ rich result since 2026-05-07: https://www.seroundtable.com/google-drops-faq-rich-results-41298.html); homepage only (stampSpacePages strips it — a copy on every space page would read as spam)
 const faqMatch = html.match(/<section class="faq"[\s\S]*?<\/section>/)
 const faqQuestions = faqMatch ? [...faqMatch[0].matchAll(/<details class="fqa"><summary[^>]*>([^<]+)<\/summary>([\s\S]*?)<\/details>/g)].map(m => ({
 	'@type': 'Question',
@@ -148,7 +148,7 @@ const line = s => { const m = meta[s] || {}
 	const org = m.year || m.by ? ` | origin: ${[m.year, m.by].filter(Boolean).join(' ')}` : ''
 	const use = m.use ? ` | use: ${m.use}` : ''
 	const ref = m.refs?.[0] ? ` | ref: ${m.refs[0]}` : ''
-	return `- ${s} — ${desc}${org}${use} | channels: ${ch}${ref}` }
+	return `- [${s}](${SITE}/${s}): ${desc}${org}${use} | channels: ${ch}${ref}` }
 const installName = version.includes('-') ? 'color-space@next' : 'color-space'
 const llms = `# color-space — ${spaceCount} color spaces, one JavaScript API
 
@@ -220,14 +220,15 @@ const head = (h, L, s, i18n) => {
 	const opts = [EN, ...(i18n?.langs || []).filter((l) => l.pages.has(s))]
 	return swap(h, /<span class="dctl"><select id="lang"[\s\S]*?<\/select><\/span>\n?\t?/, () => opts.length > 1 ? langSelect(opts, L) + '\n\t' : '') }   // the source's EN stub: the real select, or nothing to choose
 // one space's document from its language's index
+const sourceOf = (s) => readFileSync(join(root, 'spaces', s + '.js'), 'utf8')
 const spaceDoc = (html, s) => {
 	const desc = t(`space.${s}.desc`, meta[s]?.description || '').replace(/\s+/g, ' ').trim()
 	// searchers use the display name ("S-Gamut3.Cine"), not the slug — disp() is the
 	// site-wide derivation (description leader + pinned names); LUT-capable spaces
 	// name the artifact people actually search for, RGB spaces their primaries and matrix
-	const lut = LUTOK.has(s) && meta[s]?.referred === 'scene', rgb = !lut && !!meta[s]?.primaries, n = spaceCount - 1
+	const lut = LUTOK.has(s) && meta[s]?.referred === 'scene' && s !== 'rec709', rgb = !lut && !!meta[s]?.primaries, n = spaceCount - 1
 	// what the page holds, said last in the snippet: what a searcher came for, past the story
-	const offer = lut ? t('page.space.offer-lut', 'Ranges, converter and .cube LUTs to Rec. 709, P3 and other spaces.')
+	const offer = lut ? t('page.space.offer-lut', 'Formula, converter and free .cube LUTs to Rec. 709, P3 and other spaces.')
 		: rgb ? t('page.space.offer-rgb', 'Primaries, white point, RGB → XYZ matrix and a converter to {n} other spaces.', { n })
 		: t('page.space.offer', 'Channels, ranges and a converter to {n} other spaces.', { n })
 	// whole sentences up to a snippet's ~160 characters with the offer – never a cut mid-thought; a longer first sentence
@@ -243,14 +244,19 @@ const spaceDoc = (html, s) => {
 	// pages ship #cat empty (no data-fp → the page rebuilds it at idle, behind the
 	// prerendered dossier bake-dossiers.js injects after this)
 	h = swap(h, /<main class="cat" id="cat"[^>]*>[\s\S]*?<\/main>/, '<main class="cat" id="cat"></main>')
-	h = swap(h, /<title>[^<]*<\/title>/, `<title>${esc(lut ? t('page.space.title-lut', '{name} Color Space: Ranges, Converter & .cube LUT', { name: full })
-		: rgb ? t('page.space.title-rgb', '{name} Color Space: Primaries, XYZ Matrix & Converter', { name: full })
+	h = swap(h, /<title>[^<]*<\/title>/, `<title>${esc(lut ? t('page.space.title-lut', '{name} Color Space: Rec. 709 LUT, Formula & Converter', { name: full })
+		: rgb ? t('page.space.title-rgb', '{name} Color Space: ICC Profile, Primaries, XYZ Matrix & Converter', { name: full })
 		: t('page.space.title', '{name} Color Space: Channels, Ranges & Converter', { name: full }))}</title>`)
 	h = swap(h, /<meta name="description" content="[^"]*">/, `<meta name="description" content="${esc(short)}">`)
 	h = swap(h, /<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${esc(t('page.space.og-title', '{name} Color Space', { name }))}">`)
 	h = swap(h, /<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${esc(short)}">`)
 	h = swap(h, /<meta property="og:type" content="[^"]*">/, `<meta property="og:type" content="article">`)
 	h = h.replace(/<script type="application\/ld\+json" id="ld-dataset">[^<]*<\/script>/, '')   // a language's index already shed it
+	// the usage, the questions and the alternatives are the index's own, the same words on every space's page: kept here for
+	// the reader who closes the card, out of its snippets and Google's AI answers (data-nosnippet), which quote the space
+	h = h.replace(/<section class="(?:introcopy|faq|compare)"/g, (m) => `${m} data-nosnippet`)
+	// the file that converts the space – its formula, constants and citations – for the card's source tab to show (web/index.html sourceText)
+	h = swap(h, /<div class="detail" id="detail" tabindex="-1"><\/div>/, (m) => `${m}<pre class="srcdoc" id="srcdoc" data-s="${s}">${esc(sourceOf(s))}</pre>`)
 	const card = cardOf(s)
 	if (card) {
 		h = swap(h, /<meta property="og:image" content="[^"]*">/, `<meta property="og:image" content="${card}">`)

@@ -333,7 +333,7 @@ try {
 		assert.equal(await nm.getAttribute('data-tip-head'), 'Björn Ottosson, 2020', 'card names carry the maker whole and the year as the tip\'s head')
 		assert.match(await nm.getAttribute('data-tip'), /CSS/, 'and what the space was made for') }
 	assert.match(await page.locator('.ent[data-s="oklch"] .nm').getAttribute('data-tip-tags'), /^polar\|.*perceptual\|perceptual/i, 'and its tag chips, each with its icon key – the word in any case')
-	assert.equal(await page.locator('.fqa').count(), 14, 'the questions are all present')
+	assert.equal(await page.locator('.fqa').count(), 16, 'the questions are all present')
 	const fq = page.locator('.fqa').first()
 	await fq.locator('summary').click()
 	assert.equal(await fq.getAttribute('open'), '', 'a question unfolds')
@@ -1230,6 +1230,20 @@ try {
 	}
 	assert.equal(await nagaFetched(), true, 'HLSL/MSL loaded naga on demand')
 	await wire.locator('#glseg [data-l="glsl"]').click()   // the language is page state – leave GLSL for what follows
+	// source tab: the file that converts the space. A name view carries its own – read, not fetched; another card's is fetched as it opens
+	const file = (s) => readFileSync(resolve(SITE, 'spaces', `${s}.js`), 'utf8').trim(), asked = [], ask = (r) => asked.push(new URL(r.url()).pathname)
+	wire.on('request', ask)
+	await wire.locator('#cseg [data-t="source"]').click()
+	assert.equal((await wire.locator('#snip').textContent()).trim(), file('oklch'), 'source tab: spaces/oklch.js as it stands in its page')
+	assert.deepEqual(asked.filter(p => p.startsWith('/spaces/')), [], 'its own source is in the document – nothing fetched')
+	await wire.evaluate(() => { document.querySelector('#modal .mx').click() }); await wire.waitForTimeout(400)
+	await wire.evaluate(() => document.querySelector('.ent[data-s="xyb"] .nm').click())
+	await wire.waitForFunction(() => document.getElementById('dtitle')?.textContent.trim() === 'XYB' && !!document.querySelector('#cseg [data-t="source"]'), null, { timeout: 15000 })
+	await wire.locator('#cseg [data-t="source"]').click()
+	await wire.waitForFunction(() => { const t = document.getElementById('snip').textContent; return t && !/: loading …$/.test(t.trim()) }, null, { timeout: 15000 })
+	assert.equal((await wire.locator('#snip').textContent()).trim(), file('xyb'), 'and another card\'s fetched, the same file')
+	assert.deepEqual(asked.filter(p => p.startsWith('/spaces/')), ['/spaces/xyb.js'], 'that file alone, once'); wire.off('request', ask)
+	await wire.locator('#cseg [data-t="js"]').click()
 	// a tab's bar under its word alone, the word's width – not its mark – in the dossier and in Usage alike
 	const wordBar = (pg, sel) => pg.evaluate((sel) => { const w = document.querySelector(sel), a = w && getComputedStyle(w, '::after'); return !!w && a.backgroundColor !== 'rgba(0, 0, 0, 0)' && Math.abs(parseFloat(a.width) - w.getBoundingClientRect().width) < 1 }, sel)
 	assert.ok(await wordBar(wire, '#cseg button.on>span:not(.fl)'), 'the code tab picked: its bar under its word')

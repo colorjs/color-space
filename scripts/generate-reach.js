@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path'
 import space from '../index.js'
 import data from '../data.json' with { type: 'json' }
 import { rangesFp } from './build-site.js'   // the stamp build-site verifies against
+import { plateBase } from '../web/js/gl.js'
 import { footroom, inTri } from '../web/js/footroom.js'   // a log curve's codes under black: footroom, no color – the plate's own law
 const meta = data.spaces
 
@@ -57,46 +58,10 @@ console.log(`visible sample: ${PTS.length} of ${RAW} raw points`)
 // ── coverage per space: in declared range AND round-trips (poles lie) ──
 const wraps = c => c.max - c.min === 360 || /hue/i.test(c.name || '')
 
-// ── same law as the site's horseshoe (web/js/gl.js gamutProg): a chroma-encoded
-// space (ycbcr on sRGB, yccbccrc on Rec.2020) only owns colors whose base rgb-cube
-// coords are valid — past that, in-box coordinates decode through negative light
-// and the coverage lies. Only gamma-domain device encodings (@encoding gamma —
-// the luma/chroma and hue cylinders built on companded R'G'B') are so bounded; a
-// colorimetric space (xyz, oklab, lab, the CAMs — @encoding linear/perceptual/log)
-// spans all of vision and is held only by its own declared range. The first additive
-// space on the path BEFORE xyz is the base. Topology alone can't tell the two apart —
-// oklch/oklab/xyz carry a shortcut →rgb edge that skips xyz, which once pinned them to
-// the sRGB triangle (xyz reading 36%, the same sliver as sRGB); @encoding does.
-const spaceNames = new Set(Object.keys(meta))
-const edgesOf = s => Object.keys(space[s] || {}).filter(k => {
-	const f = space[s][k]
-	return spaceNames.has(k) && typeof f === 'function' && !(f.scalar || f).chained
-})
-const pathToRgb = name => {
-	if (name === 'rgb') return ['rgb']
-	const prev = { [name]: null }, q = [name]
-	while (q.length) {
-		const s = q.shift()
-		if (s === 'rgb') { const p = []; for (let n = 'rgb'; n; n = prev[n]) p.unshift(n); return p }
-		for (const t of edgesOf(s)) if (!(t in prev)) { prev[t] = s; q.push(t) }
-	}
-	return null
-}
-const additive = s => {   // no tone, no hue, 3 channels — mirrors web/js/core.js classify
-	const ch = meta[s]?.channels || []
-	return ch.length === 3 && !ch.some(c => c.max === 360 || /Light|Value|Intensity|Tone|Bright|Luma/.test(c.name || ''))
-}
-const baseOf = s => {
-	if (s === 'rgb') return null
-	if (meta[s]?.encoding !== 'gamma') return null   // colorimetric/linear/log — bounded only by declared range
-	const path = pathToRgb(s) || []
-	for (let i = 1; i < path.length; i++) {
-		const n = path[i]
-		if (n === 'xyz') break
-		if (additive(n)) return n
-	}
-	return null
-}
+// ── the plate's own law (web/js/gl.js plateBase): a chroma-encoded space (ycbcr on sRGB, yccbccrc on
+// Rec.2020) only owns colors whose base rgb-cube coords are valid — past that, in-box coordinates decode
+// through negative light and the coverage lies. An additive space is a cube of its own: a copy of the law
+// kept here missed that, and Display P3 read 36%, the same as sRGB (it rides a p3 → rgb shortcut).
 
 const shareOf = s => {
 	const m = meta[s]
@@ -105,7 +70,7 @@ const shareOf = s => {
 	// lab itself has no self-edge in the graph — its transform is the identity
 	const to = s === 'lab' ? (...v) => v : space.lab[s], back = s === 'lab' ? (...v) => v : space[s].lab
 	if (!to || !back) return null
-	const bs = baseOf(s)
+	const bs = plateBase(s)
 	const toBase = bs && space[s][bs], bRange = bs && meta[bs].range
 	const ft = footroom(space[s], m)   // a log space reaches only its primaries' triangle: its footroom's negative light once read Samsung Log at 99%
 	let cov = 0
@@ -151,6 +116,7 @@ anchor('lab', 0.999, 1)          // the measurement space itself — identity mu
 anchor('rgb', 0.30, 0.42)        // published ≈ 35.9 %
 anchor('a98rgb', 0.44, 0.60)     // published ≈ 52.1 %
 anchor('prophoto', 0.80, 0.97)   // published ≈ 90 %
+if (!(out.p3 / out.rgb > 1.3 && out.p3 / out.rgb < 1.6)) throw new Error(`anchor failed: p3 = ${(out.p3 / out.rgb).toFixed(2)}× sRGB (published ≈ 1.5× by volume, https://en.wikipedia.org/wiki/DCI-P3)`)
 // colorimetric spaces span all vision — a shortcut →rgb edge must never re-clamp them to
 // the sRGB triangle (the bug that once read xyz/oklch at ~36%); they track lab, not rgb.
 anchor('xyz', 0.92, 1)           // CIE master space — contains every visible color
