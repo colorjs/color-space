@@ -198,7 +198,7 @@ export default {
 	ilog: { for: 'wide-range capture from 360 and gimbal cameras that drops into a cinema grading pipeline', sin: 'one name, more than one curve – its white paper logs a new transfer function in July 2025, so a decode is only right against the curve the footage was shot with' },
 	milog: { for: 'phone cinema log' },
 	olog: { for: 'OPPO’s phone log' },
-	olog2: { for: 'OPPO’s second phone log: one base-2 log curve on BT.2020, shipped with LUTs and an ACES transform', sin: 'OPPO publishes no white paper for it; the 4-digit constants in its ACES CTL are the only definition', nm: 'O for OPPO; 2 = its second log profile' },
+	olog2: { for: 'OPPO’s second phone log: one base-2 log curve on BT.2020, shipped with LUTs and an ACES transform', sin: 'OPPO’s white paper gives the deepest shadows a toe, its newer ACES CTL does not; this follows the CTL and its 4-digit constants', nm: 'O for OPPO; 2 = its second log profile' },
 	samsunglog: { for: 'Galaxy phone video kept for post – wide dynamic range and room to rework color and contrast' },
 	redlogfilm: { for: 'Cineon-style legacy RED log' },
 	redlog: { for: 'the original RED ONE log' },
